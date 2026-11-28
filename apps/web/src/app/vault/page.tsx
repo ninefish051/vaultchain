@@ -9,6 +9,7 @@ import { api } from "@/lib/api";
 import { errorMessage, useDeployment, useTx } from "@/lib/contracts";
 import { gradeLabel, short, usd } from "@/lib/format";
 import { Badge, Empty, PageHeader, Spinner, TxStatus } from "@/components/ui";
+import { Select } from "@/components/Select";
 
 /** Vault back office: intake (register + mint), inspection, delivery, redemption, disputes. Requires VAULT_ROLE / ARBITER_ROLE. */
 export default function VaultAdmin() {
@@ -74,18 +75,9 @@ export default function VaultAdmin() {
         <div className="panel p-5">
           <div className="font-semibold">Intake: register and mint a slab</div>
           <div className="mt-3 grid gap-3">
-            <select className="input" value={cardKey} onChange={(e) => setCardKey(e.target.value as Hex)}>
-              <option value="">Card type…</option>
-              {(cards.data ?? DEMO_CARDS).map((c) => (
-                <option key={c.cardKey} value={c.cardKey}>
-                  {c.name} · {c.setName} · {gradeLabel(c)}
-                </option>
-              ))}
-            </select>
+            <Select aria-label="Card type" value={cardKey} onChange={(v) => setCardKey(v as Hex)} placeholder="Card type" options={(cards.data ?? DEMO_CARDS).map((c) => ({ value: c.cardKey, label: `${c.name} · ${gradeLabel(c)}`, sub: `${c.setName} #${c.number}`, image: c.imageUrl }))} />
             <div className="grid grid-cols-[110px_1fr] gap-2">
-              <select className="input" value={grader} onChange={(e) => setGrader(e.target.value as Grader)}>
-                {GRADERS.map((g) => <option key={g}>{g}</option>)}
-              </select>
+              <Select aria-label="Grader" value={grader} onChange={(v) => setGrader(v as Grader)} options={GRADERS.map((g) => ({ value: g, label: g }))} />
               <input className="input" placeholder="Certificate number" value={cert} onChange={(e) => setCert(e.target.value)} />
             </div>
             <input className="input font-mono" placeholder="Owner wallet (default: you)" value={owner} onChange={(e) => setOwner(e.target.value)} />

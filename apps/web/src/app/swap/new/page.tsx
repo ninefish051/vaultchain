@@ -13,6 +13,7 @@ import { bps, cardTitle, gradeLabel, usd } from "@/lib/format";
 import { buildLeg, buildSwapTerms, swapTypedData, toJson } from "@/lib/terms";
 import { CardImage } from "@/components/CardTile";
 import { KV, PageHeader, Spinner, TxStatus } from "@/components/ui";
+import { Select } from "@/components/Select";
 
 function NewSwap() {
   const params = useSearchParams();
@@ -118,34 +119,16 @@ function NewSwap() {
             !isConnected ? (
               <p className="muted">Connect a wallet to see your vault cards.</p>
             ) : (
-              <select className="input" value={myTokenId} onChange={(e) => setMyTokenId(e.target.value)}>
-                <option value="">Select a card…</option>
-                {(assets.data ?? []).filter((x) => x.custody === "InVault").map((x) => {
+              <Select aria-label="Your vault card" value={myTokenId} onChange={setMyTokenId} placeholder="Choose a vault card" options={(assets.data ?? []).filter((x) => x.custody === "InVault").map((x) => {
                   const c = (cards.data ?? DEMO_CARDS).find((cc) => cc.cardKey === x.cardKey);
-                  return (
-                    <option key={x.tokenId} value={x.tokenId}>
-                      {c ? `${c.name} ${gradeLabel(c)}` : x.cardKey.slice(0, 10)} · cert {x.certNumber}
-                    </option>
-                  );
-                })}
-              </select>
+                  return { value: x.tokenId, label: c ? `${c.name} · ${gradeLabel(c)}` : x.cardKey.slice(0, 10), sub: `cert ${x.certNumber}`, image: c?.imageUrl };
+                })} />
             )
           ) : (
             <div className="grid gap-3">
-              <select className="input" value={myCardKey} onChange={(e) => setMyCardKey(e.target.value as Hex)}>
-                <option value="">Card type…</option>
-                {(cards.data ?? DEMO_CARDS).map((c) => (
-                  <option key={c.cardKey} value={c.cardKey}>
-                    {c.name} · {c.setName} · {gradeLabel(c)}
-                  </option>
-                ))}
-              </select>
+              <Select aria-label="Card type" value={myCardKey} onChange={(v) => setMyCardKey(v as Hex)} placeholder="Choose a card" options={(cards.data ?? DEMO_CARDS).map((c) => ({ value: c.cardKey, label: `${c.name} · ${gradeLabel(c)}`, sub: `${c.setName} #${c.number}`, image: c.imageUrl }))} />
               <div className="grid grid-cols-[100px_1fr] gap-2">
-                <select className="input" value={grader} onChange={(e) => setGrader(e.target.value as Grader)}>
-                  {GRADERS.map((g) => (
-                    <option key={g}>{g}</option>
-                  ))}
-                </select>
+                <Select aria-label="Grader" value={grader} onChange={(v) => setGrader(v as Grader)} options={GRADERS.map((g) => ({ value: g, label: g }))} />
                 <input className="input" placeholder="Certificate number" value={cert} onChange={(e) => setCert(e.target.value)} />
               </div>
             </div>
@@ -170,14 +153,7 @@ function NewSwap() {
           {swappable.isLoading ? (
             <Spinner />
           ) : (
-            <select className="input" value={wantId} onChange={(e) => setWantId(e.target.value)}>
-              <option value="">Select a card open to swaps…</option>
-              {(swappable.data ?? []).filter((l) => l.seller.toLowerCase() !== address?.toLowerCase()).map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.card.name} {gradeLabel(l.card)} · {l.type} · ask {usd(l.priceUsd)}
-                </option>
-              ))}
-            </select>
+            <Select aria-label="Card you want" value={wantId} onChange={setWantId} placeholder="Choose a card open to swaps" options={(swappable.data ?? []).filter((l) => l.seller.toLowerCase() !== address?.toLowerCase()).map((l) => ({ value: l.id, label: `${l.card.name} · ${gradeLabel(l.card)}`, sub: `${l.type === "vault" ? "In vault" : "Escrow"} · ask ${usd(l.priceUsd)}`, image: l.images[0] ?? l.card.imageUrl }))} />
           )}
           {want && (
             <div className="mt-4 flex gap-3">
@@ -193,10 +169,7 @@ function NewSwap() {
           {want && !bothVaulted && (
             <div className="mt-4">
               <label className="label">When it passes inspection</label>
-              <select className="input" value={keepInVault ? "vault" : "ship"} onChange={(e) => setKeepInVault(e.target.value === "vault")}>
-                <option value="vault">Keep in vault (mint NFT to me)</option>
-                <option value="ship">Ship to me</option>
-              </select>
+              <Select aria-label="After inspection" value={keepInVault ? "vault" : "ship"} onChange={(v) => setKeepInVault(v === "vault")} options={[{ value: "vault", label: "Keep in vault (mint NFT to me)" }, { value: "ship", label: "Ship to me" }]} />
             </div>
           )}
         </div>

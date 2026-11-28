@@ -10,7 +10,8 @@
     "test": "vitest run",
     "e2e": "tsx scripts/e2e-anvil.ts",
     "e2e:testnet": "tsx scripts/e2e-testnet.ts",
-    "smoke": "tsx scripts/smoke-offchain.ts"
+    "smoke": "tsx scripts/smoke-offchain.ts",
+    "seed:listings": "tsx scripts/seed-listings.ts"
   },
   "dependencies": {
     "@fastify/cors": "11.4.1",

@@ -10,6 +10,7 @@ import { api } from "@/lib/api";
 import { errorMessage, useDeployment, useTx } from "@/lib/contracts";
 import { gradeLabel, usd } from "@/lib/format";
 import { KV, PageHeader, Spinner, TxStatus } from "@/components/ui";
+import { Select } from "@/components/Select";
 
 function Sell() {
   const params = useSearchParams();
@@ -111,41 +112,23 @@ function Sell() {
             ) : assets.isLoading ? (
               <Spinner />
             ) : (
-              <select className="input" value={tokenId} onChange={(e) => setTokenId(e.target.value)}>
-                <option value="">Select…</option>
-                {(assets.data ?? []).filter((a) => a.custody === "InVault").map((a) => {
+              <Select aria-label="Your vault card" value={tokenId} onChange={setTokenId} placeholder="Choose a vault card" options={(assets.data ?? []).filter((a) => a.custody === "InVault").map((a) => {
                   const c = (cards.data ?? DEMO_CARDS).find((x) => x.cardKey === a.cardKey);
-                  return (
-                    <option key={a.tokenId} value={a.tokenId}>
-                      {c ? `${c.name} · ${gradeLabel(c)}` : a.cardKey.slice(0, 10)} · cert {a.certNumber}
-                    </option>
-                  );
-                })}
-              </select>
+                  return { value: a.tokenId, label: c ? `${c.name} · ${gradeLabel(c)}` : a.cardKey.slice(0, 10), sub: `cert ${a.certNumber}`, image: c?.imageUrl };
+                })} />
             )}
           </div>
         ) : (
           <>
             <div>
               <label className="label">Card type</label>
-              <select className="input" value={cardKey} onChange={(e) => setCardKey(e.target.value as Hex)}>
-                <option value="">Select…</option>
-                {(cards.data ?? DEMO_CARDS).map((c) => (
-                  <option key={c.cardKey} value={c.cardKey}>
-                    {c.name} · {c.setName} #{c.number} · {gradeLabel(c)}
-                  </option>
-                ))}
-              </select>
+              <Select aria-label="Card type" value={cardKey} onChange={(v) => setCardKey(v as Hex)} placeholder="Choose a card" options={(cards.data ?? DEMO_CARDS).map((c) => ({ value: c.cardKey, label: `${c.name} · ${gradeLabel(c)}`, sub: `${c.setName} #${c.number}`, image: c.imageUrl }))} />
               <p className="mt-1 text-xs text-neutral-500">Missing a card? The vault adds new card types to the price catalogue on request.</p>
             </div>
             <div className="grid grid-cols-[96px_1fr] gap-2 sm:grid-cols-[110px_1fr_auto]">
               <div>
                 <label className="label">Grader</label>
-                <select className="input" value={grader} onChange={(e) => setGrader(e.target.value as Grader)}>
-                  {GRADERS.map((g) => (
-                    <option key={g}>{g}</option>
-                  ))}
-                </select>
+                <Select aria-label="Grader" value={grader} onChange={(v) => setGrader(v as Grader)} options={GRADERS.map((g) => ({ value: g, label: g }))} />
               </div>
               <div>
                 <label className="label">Cert number</label>

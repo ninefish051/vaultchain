@@ -3,11 +3,12 @@
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { Search, SlidersHorizontal } from "lucide-react";
+import { ArrowLeftRight, Search, SlidersHorizontal } from "lucide-react";
 import { Sheet } from "@/components/Sheet";
 import { api } from "@/lib/api";
 import { CardTypeTile, ListingTile } from "@/components/CardTile";
 import { Empty, PageHeader, Spinner } from "@/components/ui";
+import { Select } from "@/components/Select";
 
 const SORTS = [
   { v: "price_desc", l: "Price: high to low" },
@@ -51,37 +52,24 @@ function Market() {
       {(() => {
         const controls = (
           <>
-            <select className="input lg:w-32" value={grader} onChange={(e) => setGrader(e.target.value)}>
-              <option value="">All graders</option>
-              <option>PSA</option>
-              <option>BGS</option>
-              <option>CGC</option>
-            </select>
-            <select className="input lg:w-28" value={grade} onChange={(e) => setGrade(e.target.value)}>
-              <option value="">Any grade</option>
-              {["10", "9.5", "9", "8"].map((g) => (
-                <option key={g}>{g}</option>
-              ))}
-            </select>
+            <Select className="lg:w-36" aria-label="Grader" value={grader} onChange={setGrader} options={[{ value: "", label: "All graders" }, ...["PSA", "BGS", "CGC"].map((g) => ({ value: g, label: g }))]} />
+            <Select className="lg:w-32" aria-label="Grade" value={grade} onChange={setGrade} options={[{ value: "", label: "Any grade" }, ...["10", "9.5", "9", "8"].map((g) => ({ value: g, label: `Grade ${g}` }))]} />
             {view === "listings" && (
               <>
-                <select className="input lg:w-36" value={type} onChange={(e) => setType(e.target.value)}>
-                  <option value="">Vault + escrow</option>
-                  <option value="vault">Vault only</option>
-                  <option value="escrow">Escrow only</option>
-                </select>
-                <label className="flex shrink-0 items-center gap-2 px-2 py-2 text-sm text-neutral-300">
-                  <input type="checkbox" checked={swapOnly} onChange={(e) => setSwapOnly(e.target.checked)} className="h-4 w-4 accent-gold" /> Accepts swap
-                </label>
+                <Select className="lg:w-40" aria-label="Listing type" value={type} onChange={setType} options={[{ value: "", label: "Vault + escrow" }, { value: "vault", label: "Vault only" }, { value: "escrow", label: "Escrow only" }]} />
+                <button
+                  type="button"
+                  aria-pressed={swapOnly}
+                  onClick={() => setSwapOnly(!swapOnly)}
+                  className={`flex shrink-0 items-center gap-2 rounded-xl border px-3 py-2.5 text-sm transition ${
+                    swapOnly ? "border-gold bg-gold/10 text-gold" : "border-ink-500 bg-ink-900 text-neutral-300 hover:bg-ink-800"
+                  }`}
+                >
+                  <ArrowLeftRight className="h-4 w-4" /> Swappable
+                </button>
               </>
             )}
-            <select className="input lg:w-44" value={sort} onChange={(e) => setSort(e.target.value)}>
-              {SORTS.map((s) => (
-                <option key={s.v} value={s.v}>
-                  {s.l}
-                </option>
-              ))}
-            </select>
+            <Select className="lg:w-48" aria-label="Sort" value={sort} onChange={setSort} options={SORTS.map((s) => ({ value: s.v, label: s.l }))} />
           </>
         );
         return (
