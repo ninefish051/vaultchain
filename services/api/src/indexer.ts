@@ -205,11 +205,32 @@ export function startIndexer(db: Db, log: (msg: string) => void, warn: (msg: str
     }
   }
 
+  /**
+   * Only one indexer may process blocks at a time: during a blue/green or canary deployment the old and
+   * new API run side by side against the same database. A session-level advisory lock on one pooled
+   * connection serializes them; the instance that does not get the lock skips this round.
+   */
+  const LOCK_KEY = 7_133_001; // arbitrary, stable
+  async function lockedTick() {
+    const client = await db.connect();
+    try {
+      const { rows } = await client.query<{ ok: boolean }>("SELECT pg_try_advisory_lock($1) AS ok", [LOCK_KEY]);
+      if (!rows[0]?.ok) return;
+      try {
+        await tick();
+      } finally {
+        await client.query("SELECT pg_advisory_unlock($1)", [LOCK_KEY]);
+      }
+    } finally {
+      client.release();
+    }
+  }
+
   let stopped = false;
   (async () => {
     log(`indexer started on chain ${chainId}`);
     while (!stopped) {
-      await tick().catch((e) => warn(`indexer tick failed: ${(e as Error).message}`));
+      await lockedTick().catch((e) => warn(`indexer tick failed: ${(e as Error).message}`));
       await new Promise((r) => setTimeout(r, POLL_MS));
     }
   })();

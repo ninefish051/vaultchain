@@ -233,6 +233,8 @@ const swapTerms = {
 };
 const swapTyped = { domain: swapEscrowDomain(CHAIN_ID, d.swapEscrow), types: swapTermsTypes, primaryType: "SwapTerms", message: swapTerms } as const;
 const [sigA, sigB] = await Promise.all([buyer.signTypedData(swapTyped), seller.signTypedData(swapTyped)]);
+// the buyer may still hold an unwithdrawn swap payout from an earlier run: compare the change
+const buyerCreditBefore = (await pub.readContract({ address: d.swapEscrow, abi: swapEscrowAbi, functionName: "credits", args: [buyer.address] })) as bigint;
 await send(buyer, d.swapEscrow, swapEscrowAbi as Abi, "createSwap", [swapTerms, sigA, sigB]);
 const swapId = (await pub.readContract({ address: d.swapEscrow, abi: swapEscrowAbi, functionName: "hashSwapTerms", args: [swapTerms] })) as Hex;
 ok(`swap created ${swapId.slice(0, 12)}… (top-up $${Number(topUpUsd) / 1e6} from ${topUpFrom === 2 ? "seller" : "buyer"})`);
@@ -257,10 +259,12 @@ const [ownA, ownB] = await Promise.all([
 assert(ownA.toLowerCase() === seller.address.toLowerCase() && ownB.toLowerCase() === buyer.address.toLowerCase(), "cards swapped");
 const buyerSwapCredit = (await pub.readContract({ address: d.swapEscrow, abi: swapEscrowAbi, functionName: "credits", args: [buyer.address] })) as bigint;
 const expectedBuyer = swap.depositUsd - fairB / 100n + (topUpFrom === 2 ? topUpUsd : 0n);
-assert(buyerSwapCredit === expectedBuyer, `buyer credit ${buyerSwapCredit} == deposit − 1% of Venusaur + top-up received ${expectedBuyer}`);
+assert(buyerSwapCredit - buyerCreditBefore === expectedBuyer, `buyer credit ${buyerSwapCredit} == deposit − 1% of Venusaur + top-up received ${expectedBuyer}`);
 ok("buyer's slab inspected → swap Completed: buyer owns the Venusaur NFT, seller owns a newly minted Blastoise NFT, top-up settled");
 
 await waitFor("swap indexed as Completed", async () => (await getJson<{ status: string }>(`/swaps/${swapId}`)).status === "Completed");
 ok("indexer shows the swap as Completed");
+await send(buyer, d.swapEscrow, swapEscrowAbi as Abi, "withdraw", []);
+ok("buyer withdrew the swap payout");
 
 console.log("\nE2E on HSK testnet passed.");

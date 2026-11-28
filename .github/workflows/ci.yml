@@ -35,7 +35,7 @@ jobs:
         run: pnpm --filter @vaultchain/web build:cf
 
   # ------------------------------------------------------------------ CD (main only: pushes and manual runs)
-  # Deploys only what the push changed, after both CI jobs pass. No canary: one host, one Worker.
+  # Deploys only what the push changed, after both CI jobs pass. api releases are canaries (CodeDeploy).
   changes:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
@@ -59,19 +59,28 @@ jobs:
           fi
           echo "$files"
           svc=false; web=false
-          echo "$files" | grep -qE '^(services/|packages/|pnpm-lock.yaml|infra/docker-compose.yml|infra/Caddyfile|infra/\.env\.example|infra/docker/|infra/aws/host-deploy.sh)' && svc=true
+          echo "$files" | grep -qE '^(services/|packages/|pnpm-lock.yaml|infra/docker/|infra/aws/appspec-api.yaml)' && svc=true
           echo "$files" | grep -qE '^(apps/web/|packages/|pnpm-lock.yaml)' && web=true
           echo "services=$svc" >> "$GITHUB_OUTPUT"
           echo "web=$web" >> "$GITHUB_OUTPUT"
           echo "deploy services: $svc · deploy web: $web"
 
+  # Each service: build an ARM64 image, push it to ECR, register a task definition with it, deploy.
+  # api goes through CodeDeploy (10% canary for 5 minutes, automatic rollback on 5xx / unhealthy);
+  # the others roll over (workers never run two copies at once).
   deploy-services:
     needs: [contracts, typescript, changes]
     if: needs.changes.outputs.services == 'true'
-    runs-on: ubuntu-latest
-    concurrency: { group: deploy-services, cancel-in-progress: false }
+    runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [api, agent, price-indexer, oracle-publisher, keeper]
+    concurrency:
+      group: deploy-${{ matrix.service }}
+      cancel-in-progress: false
     permissions:
-      id-token: write # OIDC → short-lived AWS credentials (role allows SSM redeploy of the host only)
+      id-token: write # OIDC → short-lived AWS credentials for this repo's main branch only
       contents: read
     steps:
       - uses: actions/checkout@v4
@@ -79,16 +88,55 @@ jobs:
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ap-southeast-2
-      - name: Redeploy the EC2 host (pull main, rebuild, restart)
-        run: ./infra/aws/redeploy.sh
-      - name: Health check
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Build and push the image
+        id: image
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/vaultchain/${{ matrix.service }}:${{ github.sha }}
         run: |
+          docker build -f infra/docker/Dockerfile.service --build-arg SERVICE=${{ matrix.service }} -t "$IMAGE" .
+          docker push "$IMAGE"
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+      - name: Current task definition
+        run: aws ecs describe-task-definition --task-definition vaultchain-${{ matrix.service }} --query taskDefinition > task-definition.json
+      - id: render
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: task-definition.json
+          container-name: ${{ matrix.service }}
+          image: ${{ steps.image.outputs.image }}
+      - name: Deploy (api — CodeDeploy canary)
+        if: matrix.service == 'api'
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.render.outputs.task-definition }}
+          cluster: vaultchain
+          service: api
+          codedeploy-appspec: infra/aws/appspec-api.yaml
+          codedeploy-application: vaultchain
+          codedeploy-deployment-group: api
+          wait-for-service-stability: true
+          wait-for-minutes: 30
+      - name: Deploy (rolling)
+        if: matrix.service != 'api'
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.render.outputs.task-definition }}
+          cluster: vaultchain
+          service: ${{ matrix.service }}
+          wait-for-service-stability: true
+          wait-for-minutes: 15
+      - name: Health check
+        if: matrix.service == 'api' || matrix.service == 'agent'
+        run: |
+          host=${{ matrix.service == 'api' && 'api' || 'agent' }}.vaultchain.asia
           for i in $(seq 1 30); do
-            body=$(curl -fsS -m 10 https://api.vaultchain.asia/health || true)
-            case "$body" in *'"ok":true'*) echo "api: $body"; exit 0;; esac
+            body=$(curl -fsS -m 10 "https://$host/health" || true)
+            case "$body" in *'"ok":true'*) echo "$host: $body"; exit 0;; esac
             sleep 5
           done
-          echo "api did not become healthy"; exit 1
+          echo "$host did not become healthy"; exit 1
 
   deploy-web:
     needs: [contracts, typescript, changes]

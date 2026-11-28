@@ -1,0 +1,593 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  VaultChain services on ECS Fargate (ARM64) behind an Application Load Balancer, with a NAT gateway for a
+  fixed egress IP (HSP allow-list) and CodeDeploy canary releases for the api service. Reuses the VPC,
+  private subnets, RDS and secrets of the `vaultchain` stack (infra/aws/vaultchain.yaml).
+  Deploy with infra/aws/deploy-ecs.sh.
+
+Parameters:
+  VpcId: { Type: AWS::EC2::VPC::Id }
+  PublicSubnetA: { Type: AWS::EC2::Subnet::Id }
+  PublicRouteTable: { Type: String }
+  PrivateSubnetA: { Type: AWS::EC2::Subnet::Id }
+  PrivateSubnetB: { Type: AWS::EC2::Subnet::Id }
+  DbSecurityGroup: { Type: AWS::EC2::SecurityGroup::Id }
+  DbHost: { Type: String }
+  DbSecretArn: { Type: String }
+  AppSecretArn: { Type: String }
+  LogGroup: { Type: String, Default: /vaultchain/prod }
+  CertificateArn: { Type: String, Description: ACM certificate for api.<Domain> and agent.<Domain> }
+  Domain: { Type: String, Default: vaultchain.asia }
+  CorsOrigins: { Type: String, Default: "https://vaultchain.asia,https://www.vaultchain.asia" }
+  ChainId: { Type: String, Default: "133" }
+  RpcUrl: { Type: String, Default: https://testnet.hsk.xyz }
+  ImageTag: { Type: String, Default: latest, Description: Image tag the task definitions start from (CI deploys newer ones) }
+  CreateServices:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: false on the first run (creates registries so images can be pushed), then true.
+  WorkerCount:
+    Type: Number
+    Default: 0
+    AllowedValues: [0, 1]
+    Description: >
+      price-indexer / oracle-publisher / keeper. Keep 0 until the EC2 host has stopped its copies:
+      two keepers or publishers would send transactions from the same relayer wallet.
+  AgentModel: { Type: String, Default: claude-haiku-5-5 }
+
+Conditions:
+  WithServices: !Equals [!Ref CreateServices, "true"]
+
+Resources:
+  # ---------------------------------------------------------------- registries (one per service)
+  RepoApi:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: vaultchain/api
+      ImageScanningConfiguration: { ScanOnPush: true }
+      LifecyclePolicy:
+        LifecyclePolicyText: '{"rules":[{"rulePriority":1,"description":"keep last 15","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":15},"action":{"type":"expire"}}]}'
+  RepoAgent:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: vaultchain/agent
+      ImageScanningConfiguration: { ScanOnPush: true }
+      LifecyclePolicy:
+        LifecyclePolicyText: '{"rules":[{"rulePriority":1,"description":"keep last 15","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":15},"action":{"type":"expire"}}]}'
+  RepoPriceIndexer:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: vaultchain/price-indexer
+      ImageScanningConfiguration: { ScanOnPush: true }
+      LifecyclePolicy:
+        LifecyclePolicyText: '{"rules":[{"rulePriority":1,"description":"keep last 15","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":15},"action":{"type":"expire"}}]}'
+  RepoOraclePublisher:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: vaultchain/oracle-publisher
+      ImageScanningConfiguration: { ScanOnPush: true }
+      LifecyclePolicy:
+        LifecyclePolicyText: '{"rules":[{"rulePriority":1,"description":"keep last 15","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":15},"action":{"type":"expire"}}]}'
+  RepoKeeper:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: vaultchain/keeper
+      ImageScanningConfiguration: { ScanOnPush: true }
+      LifecyclePolicy:
+        LifecyclePolicyText: '{"rules":[{"rulePriority":1,"description":"keep last 15","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":15},"action":{"type":"expire"}}]}'
+
+  # ---------------------------------------------------------------- network additions
+  PublicSubnetB:
+    Type: AWS::EC2::Subnet
+    Condition: WithServices
+    Properties:
+      VpcId: !Ref VpcId
+      CidrBlock: 10.40.1.0/24
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      Tags: [{ Key: Name, Value: vaultchain-public-b }]
+  PublicSubnetBRoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Condition: WithServices
+    Properties: { SubnetId: !Ref PublicSubnetB, RouteTableId: !Ref PublicRouteTable }
+
+  NatEip:
+    Type: AWS::EC2::EIP
+    Condition: WithServices
+    Properties:
+      Domain: vpc
+      Tags: [{ Key: Name, Value: vaultchain-nat (HSP allow-list) }]
+  Nat:
+    Type: AWS::EC2::NatGateway
+    Condition: WithServices
+    Properties:
+      AllocationId: !GetAtt NatEip.AllocationId
+      SubnetId: !Ref PublicSubnetA
+      Tags: [{ Key: Name, Value: vaultchain }]
+  PrivateRouteTable:
+    Type: AWS::EC2::RouteTable
+    Condition: WithServices
+    Properties:
+      VpcId: !Ref VpcId
+      Tags: [{ Key: Name, Value: vaultchain-private }]
+  PrivateDefaultRoute:
+    Type: AWS::EC2::Route
+    Condition: WithServices
+    Properties: { RouteTableId: !Ref PrivateRouteTable, DestinationCidrBlock: 0.0.0.0/0, NatGatewayId: !Ref Nat }
+  PrivateARoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Condition: WithServices
+    Properties: { SubnetId: !Ref PrivateSubnetA, RouteTableId: !Ref PrivateRouteTable }
+  PrivateBRoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Condition: WithServices
+    Properties: { SubnetId: !Ref PrivateSubnetB, RouteTableId: !Ref PrivateRouteTable }
+
+  AlbSg:
+    Type: AWS::EC2::SecurityGroup
+    Condition: WithServices
+    Properties:
+      GroupDescription: VaultChain ALB - public HTTPS
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0 }
+        - { IpProtocol: tcp, FromPort: 8443, ToPort: 8443, CidrIp: 0.0.0.0/0, Description: canary test listener }
+      Tags: [{ Key: Name, Value: vaultchain-alb }]
+  TaskSg:
+    Type: AWS::EC2::SecurityGroup
+    Condition: WithServices
+    Properties:
+      GroupDescription: VaultChain Fargate tasks - only from the ALB
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 4000, ToPort: 4100, SourceSecurityGroupId: !Ref AlbSg }
+      Tags: [{ Key: Name, Value: vaultchain-tasks }]
+  DbFromTasks:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: WithServices
+    Properties:
+      GroupId: !Ref DbSecurityGroup
+      IpProtocol: tcp
+      FromPort: 5432
+      ToPort: 5432
+      SourceSecurityGroupId: !Ref TaskSg
+      Description: Postgres from ECS tasks
+
+  # ---------------------------------------------------------------- load balancer
+  Alb:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Condition: WithServices
+    Properties:
+      Name: vaultchain
+      Scheme: internet-facing
+      Subnets: [!Ref PublicSubnetA, !Ref PublicSubnetB]
+      SecurityGroups: [!Ref AlbSg]
+      LoadBalancerAttributes:
+        - { Key: idle_timeout.timeout_seconds, Value: "180" } # long agent requests
+  ApiBlue:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Condition: WithServices
+    Properties:
+      VpcId: !Ref VpcId
+      Port: 4000
+      Protocol: HTTP
+      TargetType: ip
+      HealthCheckPath: /health
+      HealthCheckIntervalSeconds: 15
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      TargetGroupAttributes: [{ Key: deregistration_delay.timeout_seconds, Value: "20" }]
+  ApiGreen:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Condition: WithServices
+    Properties:
+      VpcId: !Ref VpcId
+      Port: 4000
+      Protocol: HTTP
+      TargetType: ip
+      HealthCheckPath: /health
+      HealthCheckIntervalSeconds: 15
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      TargetGroupAttributes: [{ Key: deregistration_delay.timeout_seconds, Value: "20" }]
+  AgentTg:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Condition: WithServices
+    Properties:
+      VpcId: !Ref VpcId
+      Port: 4100
+      Protocol: HTTP
+      TargetType: ip
+      HealthCheckPath: /health
+      HealthCheckIntervalSeconds: 15
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      TargetGroupAttributes: [{ Key: deregistration_delay.timeout_seconds, Value: "20" }]
+  HttpRedirect:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Condition: WithServices
+    Properties:
+      LoadBalancerArn: !Ref Alb
+      Port: 80
+      Protocol: HTTP
+      DefaultActions:
+        - Type: redirect
+          RedirectConfig: { Protocol: HTTPS, Port: "443", StatusCode: HTTP_301 }
+  # Production listener: default action = api (CodeDeploy shifts its weights during a canary);
+  # agent.<Domain> goes to the agent by host header.
+  Https:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Condition: WithServices
+    Properties:
+      LoadBalancerArn: !Ref Alb
+      Port: 443
+      Protocol: HTTPS
+      SslPolicy: ELBSecurityPolicy-TLS13-1-2-2021-06
+      Certificates: [{ CertificateArn: !Ref CertificateArn }]
+      DefaultActions: [{ Type: forward, TargetGroupArn: !Ref ApiBlue }]
+  # Test listener: CodeDeploy points it at the new version before shifting production traffic.
+  HttpsTest:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Condition: WithServices
+    Properties:
+      LoadBalancerArn: !Ref Alb
+      Port: 8443
+      Protocol: HTTPS
+      SslPolicy: ELBSecurityPolicy-TLS13-1-2-2021-06
+      Certificates: [{ CertificateArn: !Ref CertificateArn }]
+      DefaultActions: [{ Type: forward, TargetGroupArn: !Ref ApiBlue }]
+  AgentRule:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Condition: WithServices
+    Properties:
+      ListenerArn: !Ref Https
+      Priority: 10
+      Conditions: [{ Field: host-header, HostHeaderConfig: { Values: [!Sub "agent.${Domain}"] } }]
+      Actions: [{ Type: forward, TargetGroupArn: !Ref AgentTg }]
+
+  # ---------------------------------------------------------------- ECS
+  Cluster:
+    Type: AWS::ECS::Cluster
+    Condition: WithServices
+    Properties:
+      ClusterName: vaultchain
+      ClusterSettings: [{ Name: containerInsights, Value: disabled }]
+
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Condition: WithServices
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { Service: ecs-tasks.amazonaws.com }, Action: sts:AssumeRole }]
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy]
+      Policies:
+        - PolicyName: read-secrets
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: [!Ref AppSecretArn, !Ref DbSecretArn]
+  TaskRole:
+    Type: AWS::IAM::Role
+    Condition: WithServices
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { Service: ecs-tasks.amazonaws.com }, Action: sts:AssumeRole }]
+
+  TaskApi:
+    Type: AWS::ECS::TaskDefinition
+    Condition: WithServices
+    Properties:
+      Family: vaultchain-api
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: "256"
+      Memory: "512"
+      RuntimePlatform: { CpuArchitecture: ARM64, OperatingSystemFamily: LINUX }
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      TaskRoleArn: !GetAtt TaskRole.Arn
+      ContainerDefinitions:
+        - Name: api
+          Image: !Sub "${RepoApi.RepositoryUri}:${ImageTag}"
+          Essential: true
+          PortMappings: [{ ContainerPort: 4000 }]
+          Environment:
+            - { Name: PORT, Value: "4000" }
+            - { Name: CHAIN_ID, Value: !Ref ChainId }
+            - { Name: RPC_URL, Value: !Ref RpcUrl }
+            - { Name: CORS_ORIGINS, Value: !Ref CorsOrigins }
+            - { Name: DB_HOST, Value: !Ref DbHost }
+            - { Name: HSP_MCP_URL, Value: https://mcp-qa.hashkeymerchant.com/ }
+            - { Name: HSP_MERCHANT_NAME, Value: VaultChain }
+            - { Name: VAULT_SHIPPING_ADDRESS, Value: "VaultChain Vault\\nAttn: Intake\\n<street>\\n<city> <postal code>\\nSingapore" }
+          Secrets:
+            - { Name: APP_SECRETS_JSON, ValueFrom: !Ref AppSecretArn }
+            - { Name: DB_SECRET_JSON, ValueFrom: !Ref DbSecretArn }
+          LogConfiguration:
+            LogDriver: awslogs
+            Options: { awslogs-group: !Ref LogGroup, awslogs-region: !Ref AWS::Region, awslogs-stream-prefix: ecs }
+
+  TaskAgent:
+    Type: AWS::ECS::TaskDefinition
+    Condition: WithServices
+    Properties:
+      Family: vaultchain-agent
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: "256"
+      Memory: "512"
+      RuntimePlatform: { CpuArchitecture: ARM64, OperatingSystemFamily: LINUX }
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      TaskRoleArn: !GetAtt TaskRole.Arn
+      ContainerDefinitions:
+        - Name: agent
+          Image: !Sub "${RepoAgent.RepositoryUri}:${ImageTag}"
+          Essential: true
+          PortMappings: [{ ContainerPort: 4100 }]
+          Environment:
+            - { Name: PORT, Value: "4100" }
+            - { Name: API_URL, Value: !Sub "https://api.${Domain}" }
+            - { Name: CORS_ORIGINS, Value: !Ref CorsOrigins }
+            - { Name: AGENT_MODEL, Value: !Ref AgentModel }
+            - { Name: CHAIN_ID, Value: !Ref ChainId }
+          Secrets:
+            - { Name: APP_SECRETS_JSON, ValueFrom: !Ref AppSecretArn }
+          LogConfiguration:
+            LogDriver: awslogs
+            Options: { awslogs-group: !Ref LogGroup, awslogs-region: !Ref AWS::Region, awslogs-stream-prefix: ecs }
+
+  TaskPriceIndexer:
+    Type: AWS::ECS::TaskDefinition
+    Condition: WithServices
+    Properties:
+      Family: vaultchain-price-indexer
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: "256"
+      Memory: "512"
+      RuntimePlatform: { CpuArchitecture: ARM64, OperatingSystemFamily: LINUX }
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      TaskRoleArn: !GetAtt TaskRole.Arn
+      ContainerDefinitions:
+        - Name: price-indexer
+          Image: !Sub "${RepoPriceIndexer.RepositoryUri}:${ImageTag}"
+          Essential: true
+          Environment:
+            - { Name: DB_HOST, Value: !Ref DbHost }
+            - { Name: CHAIN_ID, Value: !Ref ChainId }
+            - { Name: INDEXER_INTERVAL_MINUTES, Value: "60" }
+            - { Name: ENABLE_SCRAPERS, Value: "false" } # scraper images need Chromium; not built for ECS yet
+            - { Name: DEMO_FALLBACK, Value: "true" }
+          Secrets:
+            - { Name: APP_SECRETS_JSON, ValueFrom: !Ref AppSecretArn }
+            - { Name: DB_SECRET_JSON, ValueFrom: !Ref DbSecretArn }
+          LogConfiguration:
+            LogDriver: awslogs
+            Options: { awslogs-group: !Ref LogGroup, awslogs-region: !Ref AWS::Region, awslogs-stream-prefix: ecs }
+
+  TaskOraclePublisher:
+    Type: AWS::ECS::TaskDefinition
+    Condition: WithServices
+    Properties:
+      Family: vaultchain-oracle-publisher
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: "256"
+      Memory: "512"
+      RuntimePlatform: { CpuArchitecture: ARM64, OperatingSystemFamily: LINUX }
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      TaskRoleArn: !GetAtt TaskRole.Arn
+      ContainerDefinitions:
+        - Name: oracle-publisher
+          Image: !Sub "${RepoOraclePublisher.RepositoryUri}:${ImageTag}"
+          Essential: true
+          Environment:
+            - { Name: DB_HOST, Value: !Ref DbHost }
+            - { Name: CHAIN_ID, Value: !Ref ChainId }
+            - { Name: RPC_URL, Value: !Ref RpcUrl }
+            - { Name: PUBLISH_DEVIATION_BPS, Value: "100" }
+            - { Name: HEARTBEAT_HOURS, Value: "12" }
+            - { Name: MIN_CONFIDENCE, Value: "30" }
+          Secrets:
+            - { Name: APP_SECRETS_JSON, ValueFrom: !Ref AppSecretArn }
+            - { Name: DB_SECRET_JSON, ValueFrom: !Ref DbSecretArn }
+          LogConfiguration:
+            LogDriver: awslogs
+            Options: { awslogs-group: !Ref LogGroup, awslogs-region: !Ref AWS::Region, awslogs-stream-prefix: ecs }
+
+  TaskKeeper:
+    Type: AWS::ECS::TaskDefinition
+    Condition: WithServices
+    Properties:
+      Family: vaultchain-keeper
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      Cpu: "256"
+      Memory: "512"
+      RuntimePlatform: { CpuArchitecture: ARM64, OperatingSystemFamily: LINUX }
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      TaskRoleArn: !GetAtt TaskRole.Arn
+      ContainerDefinitions:
+        - Name: keeper
+          Image: !Sub "${RepoKeeper.RepositoryUri}:${ImageTag}"
+          Essential: true
+          Environment:
+            - { Name: DB_HOST, Value: !Ref DbHost }
+            - { Name: CHAIN_ID, Value: !Ref ChainId }
+            - { Name: RPC_URL, Value: !Ref RpcUrl }
+            - { Name: HSP_MCP_URL, Value: https://mcp-qa.hashkeymerchant.com/ }
+            - { Name: HSP_MERCHANT_NAME, Value: VaultChain }
+          Secrets:
+            - { Name: APP_SECRETS_JSON, ValueFrom: !Ref AppSecretArn }
+            - { Name: DB_SECRET_JSON, ValueFrom: !Ref DbSecretArn }
+          LogConfiguration:
+            LogDriver: awslogs
+            Options: { awslogs-group: !Ref LogGroup, awslogs-region: !Ref AWS::Region, awslogs-stream-prefix: ecs }
+
+  # api: blue/green through CodeDeploy (canary 10% → 100% after 5 minutes, rolls back on alarm)
+  ServiceApi:
+    Type: AWS::ECS::Service
+    Condition: WithServices
+    DependsOn: [Https, HttpsTest, PrivateDefaultRoute]
+    Properties:
+      ServiceName: api
+      Cluster: !Ref Cluster
+      LaunchType: FARGATE
+      DesiredCount: 1
+      TaskDefinition: !Ref TaskApi
+      DeploymentController: { Type: CODE_DEPLOY }
+      HealthCheckGracePeriodSeconds: 60
+      LoadBalancers: [{ ContainerName: api, ContainerPort: 4000, TargetGroupArn: !Ref ApiBlue }]
+      NetworkConfiguration:
+        AwsvpcConfiguration: { Subnets: [!Ref PrivateSubnetA, !Ref PrivateSubnetB], SecurityGroups: [!Ref TaskSg], AssignPublicIp: DISABLED }
+
+  ServiceAgent:
+    Type: AWS::ECS::Service
+    Condition: WithServices
+    DependsOn: [AgentRule, PrivateDefaultRoute]
+    Properties:
+      ServiceName: agent
+      Cluster: !Ref Cluster
+      LaunchType: FARGATE
+      DesiredCount: 1
+      TaskDefinition: !Ref TaskAgent
+      HealthCheckGracePeriodSeconds: 60
+      DeploymentConfiguration: { MaximumPercent: 200, MinimumHealthyPercent: 100, DeploymentCircuitBreaker: { Enable: true, Rollback: true } }
+      LoadBalancers: [{ ContainerName: agent, ContainerPort: 4100, TargetGroupArn: !Ref AgentTg }]
+      NetworkConfiguration:
+        AwsvpcConfiguration: { Subnets: [!Ref PrivateSubnetA, !Ref PrivateSubnetB], SecurityGroups: [!Ref TaskSg], AssignPublicIp: DISABLED }
+
+  # Workers: never two copies at once (MaximumPercent 100 / MinimumHealthyPercent 0).
+  ServicePriceIndexer:
+    Type: AWS::ECS::Service
+    Condition: WithServices
+    DependsOn: PrivateDefaultRoute
+    Properties:
+      ServiceName: price-indexer
+      Cluster: !Ref Cluster
+      LaunchType: FARGATE
+      DesiredCount: !Ref WorkerCount
+      TaskDefinition: !Ref TaskPriceIndexer
+      DeploymentConfiguration: { MaximumPercent: 100, MinimumHealthyPercent: 0, DeploymentCircuitBreaker: { Enable: true, Rollback: true } }
+      NetworkConfiguration:
+        AwsvpcConfiguration: { Subnets: [!Ref PrivateSubnetA, !Ref PrivateSubnetB], SecurityGroups: [!Ref TaskSg], AssignPublicIp: DISABLED }
+  ServiceOraclePublisher:
+    Type: AWS::ECS::Service
+    Condition: WithServices
+    DependsOn: PrivateDefaultRoute
+    Properties:
+      ServiceName: oracle-publisher
+      Cluster: !Ref Cluster
+      LaunchType: FARGATE
+      DesiredCount: !Ref WorkerCount
+      TaskDefinition: !Ref TaskOraclePublisher
+      DeploymentConfiguration: { MaximumPercent: 100, MinimumHealthyPercent: 0, DeploymentCircuitBreaker: { Enable: true, Rollback: true } }
+      NetworkConfiguration:
+        AwsvpcConfiguration: { Subnets: [!Ref PrivateSubnetA, !Ref PrivateSubnetB], SecurityGroups: [!Ref TaskSg], AssignPublicIp: DISABLED }
+  ServiceKeeper:
+    Type: AWS::ECS::Service
+    Condition: WithServices
+    DependsOn: PrivateDefaultRoute
+    Properties:
+      ServiceName: keeper
+      Cluster: !Ref Cluster
+      LaunchType: FARGATE
+      DesiredCount: !Ref WorkerCount
+      TaskDefinition: !Ref TaskKeeper
+      DeploymentConfiguration: { MaximumPercent: 100, MinimumHealthyPercent: 0, DeploymentCircuitBreaker: { Enable: true, Rollback: true } }
+      NetworkConfiguration:
+        AwsvpcConfiguration: { Subnets: [!Ref PrivateSubnetA, !Ref PrivateSubnetB], SecurityGroups: [!Ref TaskSg], AssignPublicIp: DISABLED }
+
+  # ---------------------------------------------------------------- canary releases for api
+  Api5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: WithServices
+    Properties:
+      AlarmName: vaultchain-api-5xx
+      AlarmDescription: api returns 5xx during a deployment (CodeDeploy rolls back)
+      Namespace: AWS/ApplicationELB
+      MetricName: HTTPCode_Target_5XX_Count
+      Dimensions: [{ Name: LoadBalancer, Value: !GetAtt Alb.LoadBalancerFullName }]
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+  ApiUnhealthyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Condition: WithServices
+    Properties:
+      AlarmName: vaultchain-api-unhealthy
+      AlarmDescription: an api target fails its health check (CodeDeploy rolls back)
+      Namespace: AWS/ApplicationELB
+      MetricName: UnHealthyHostCount
+      Dimensions:
+        - { Name: LoadBalancer, Value: !GetAtt Alb.LoadBalancerFullName }
+        - { Name: TargetGroup, Value: !GetAtt ApiGreen.TargetGroupFullName }
+      Statistic: Maximum
+      Period: 60
+      EvaluationPeriods: 2
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+  CodeDeployRole:
+    Type: AWS::IAM::Role
+    Condition: WithServices
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { Service: codedeploy.amazonaws.com }, Action: sts:AssumeRole }]
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/AWSCodeDeployRoleForECS]
+  CodeDeployApp:
+    Type: AWS::CodeDeploy::Application
+    Condition: WithServices
+    Properties: { ApplicationName: vaultchain, ComputePlatform: ECS }
+  ApiDeploymentGroup:
+    Type: AWS::CodeDeploy::DeploymentGroup
+    Condition: WithServices
+    Properties:
+      ApplicationName: !Ref CodeDeployApp
+      DeploymentGroupName: api
+      ServiceRoleArn: !GetAtt CodeDeployRole.Arn
+      DeploymentConfigName: CodeDeployDefault.ECSCanary10Percent5Minutes
+      DeploymentStyle: { DeploymentType: BLUE_GREEN, DeploymentOption: WITH_TRAFFIC_CONTROL }
+      BlueGreenDeploymentConfiguration:
+        DeploymentReadyOption: { ActionOnTimeout: CONTINUE_DEPLOYMENT }
+        TerminateBlueInstancesOnDeploymentSuccess: { Action: TERMINATE, TerminationWaitTimeInMinutes: 5 }
+      AutoRollbackConfiguration: { Enabled: true, Events: [DEPLOYMENT_FAILURE, DEPLOYMENT_STOP_ON_ALARM] }
+      AlarmConfiguration:
+        Enabled: true
+        Alarms: [{ Name: !Ref Api5xxAlarm }, { Name: !Ref ApiUnhealthyAlarm }]
+      ECSServices: [{ ClusterName: !Ref Cluster, ServiceName: !GetAtt ServiceApi.Name }]
+      LoadBalancerInfo:
+        TargetGroupPairInfoList:
+          - TargetGroups: [{ Name: !GetAtt ApiBlue.TargetGroupName }, { Name: !GetAtt ApiGreen.TargetGroupName }]
+            ProdTrafficRoute: { ListenerArns: [!Ref Https] }
+            TestTrafficRoute: { ListenerArns: [!Ref HttpsTest] }
+
+Outputs:
+  RegistryApi: { Value: !GetAtt RepoApi.RepositoryUri }
+  RegistryHost: { Value: !Sub "${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com" }
+  AlbDnsName:
+    Condition: WithServices
+    Description: Point api.<Domain> and agent.<Domain> here (CNAME, DNS only)
+    Value: !GetAtt Alb.DNSName
+  NatEgressIp:
+    Condition: WithServices
+    Description: Fixed outbound IP of every service. Give this to HSP for the allow-list.
+    Value: !Ref NatEip
+  ClusterName:
+    Condition: WithServices
+    Value: !Ref Cluster
+  ExecutionRoleArn:
+    Condition: WithServices
+    Value: !GetAtt ExecutionRole.Arn
+  TaskRoleArn:
+    Condition: WithServices
+    Value: !GetAtt TaskRole.Arn

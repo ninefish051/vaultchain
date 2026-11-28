@@ -17,8 +17,9 @@ ARG SERVICE
 ARG INSTALL_BROWSERS=false
 ENV NODE_ENV=production SERVICE=${SERVICE}
 COPY --from=deps /app /app
+COPY infra/docker/env-from-secrets.mjs /app/env-from-secrets.mjs
 # price-indexer scrapers need Chromium (only when ENABLE_SCRAPERS=true at runtime)
 RUN if [ "$INSTALL_BROWSERS" = "true" ]; then cd services/${SERVICE} && npx playwright install --with-deps chromium; fi
 USER node
 WORKDIR /app/services/${SERVICE}
-CMD ["sh", "-c", "exec node --import tsx src/main.ts"]
+CMD ["sh", "-c", "exec node --import /app/env-from-secrets.mjs --import tsx src/main.ts"]
