@@ -13,6 +13,20 @@ Platforms that allow no-questions-asked refunds let buyers back out when prices 
 
 Built for the HSK Chain Horizon Hackathon (Seoul), Agent Payments & A2A Settlement track. Technical plan: [docs/技术方案.md](docs/技术方案.md) ([PDF](docs/VaultChain技术方案.pdf)).
 
+## Live (HSK testnet)
+
+| What | Where |
+|---|---|
+| Marketplace | https://vaultchain.asia (also https://www.vaultchain.asia) |
+| API | https://api.vaultchain.asia (`/health`) |
+| Agent | https://agent.vaultchain.asia (`/health`; the buyer agent is not enabled yet) |
+| Worker fallback URL | https://vaultchain-web.lfqiang2019.workers.dev |
+| Chain | HSK testnet, chain id 133, RPC https://testnet.hsk.xyz, explorer https://testnet-explorer.hsk.xyz |
+| Contracts | [`contracts/deployments/133.json`](contracts/deployments/133.json) |
+| Outbound IP (HSP allow-list) | `15.135.35.172` (NAT gateway) |
+
+Test USDC can be minted from the banner on the site (testnet only). Gas comes from the [HSK testnet faucet](https://faucet.hskchain.net/faucet).
+
 ## Repository
 
 pnpm workspace monorepo.
@@ -111,10 +125,43 @@ See [`.env.example`](.env.example) for contracts and [`infra/.env.example`](infr
 | `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_AGENT_URL`, `NEXT_PUBLIC_CHAIN_ID`, `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` | web | build-time, set where the Cloudflare build runs |
 | `CORS_ORIGINS` | api, agent | comma-separated frontend origins (Cloudflare domain and `workers.dev` URL) |
 
-## Deployment
+## Architecture
 
-- **Frontend:** Cloudflare Workers (OpenNext adapter), DNS on Cloudflare. See [infra/cloudflare.md](infra/cloudflare.md).
-- **Services:** AWS ap-southeast-2 (Sydney; the organization SCP allows only this region): one EC2 instance with an Elastic IP (allow-listed by HSP) running `infra/docker-compose.yml`, RDS Postgres, Secrets Manager and CloudWatch Logs. See [infra/aws/README.md](infra/aws/README.md).
+```mermaid
+flowchart LR
+  U[Browser + wallet] -->|pages| W[Cloudflare Worker<br/>vaultchain.asia]
+  U -->|sign / send tx| C[HSK testnet contracts]
+  U -->|api. / agent.| ALB[AWS ALB · TLS]
+  subgraph AWS[AWS ap-southeast-2]
+    ALB --> API[api · Fastify + chain indexer]
+    ALB --> AG[agent]
+    PI[price-indexer] --> DB
+    OP[oracle-publisher] --> DB
+    KP[keeper]
+    API --> DB[(RDS PostgreSQL 16)]
+    API & AG & PI & OP & KP -.->|egress| NAT[NAT · 15.135.35.172]
+  end
+  OP -->|EIP-712 prices| C
+  KP -->|record HSP payments, settle deadlines| C
+  API -->|index events| C
+  NAT --> EXT[HSP MCP · price sources · PSA · Anthropic]
+```
+
+- **Frontend:** Next.js on Cloudflare Workers (OpenNext). DNS on Cloudflare: `vaultchain.asia` and `www` are Worker custom domains; `api` and `agent` are CNAMEs (DNS only) to the AWS load balancer.
+- **Services:** five ARM64 containers on **ECS Fargate** in private subnets behind an Application Load Balancer (ACM certificate), with a NAT gateway as the single fixed outbound IP. RDS PostgreSQL 16, Secrets Manager, CloudWatch Logs. Infrastructure as code: [`infra/aws/vaultchain.yaml`](infra/aws/vaultchain.yaml) (network, database, secrets, CI role) and [`infra/aws/ecs.yaml`](infra/aws/ecs.yaml) (load balancer, NAT, ECS, CodeDeploy).
+- **Releases:** GitHub Actions runs the contract and TypeScript tests on every push; on `main` it builds the images, pushes them to ECR and deploys. `api` ships as a **canary** through CodeDeploy (10% of traffic for 5 minutes, automatic rollback on 5xx or unhealthy targets); the other services roll over, and the workers never run two copies at once. AWS access uses GitHub OIDC, no stored keys.
+- **Full picture:** [docs/系统架构.md](docs/系统架构.md) (diagrams of the system, contracts, flows, operations and CI/CD), [docs/部署与运维手册.md](docs/部署与运维手册.md) (runbook), [docs/开发任务清单.md](docs/开发任务清单.md) (open work).
+
+Panorama of the first version (single EC2 host with Docker Compose and Caddy, since replaced by the ECS setup above):
+
+![VaultChain cloud architecture panorama, v1](docs/images/architecture-panorama.png)
+
+## Regression checks
+
+```bash
+AWS_PROFILE=vaultchain pnpm --filter @vaultchain/api smoke        # 19 checks, no gas: pages, APIs, CORS, auth, signed listing/offer flow, oracle freshness
+AWS_PROFILE=vaultchain pnpm --filter @vaultchain/api e2e:testnet  # 15 on-chain steps: escrow sale + card swap (needs testnet gas on the e2e wallets)
+```
 
 ## Status
 
