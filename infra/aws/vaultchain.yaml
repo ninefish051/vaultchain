@@ -1,33 +1,10 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >
-  VaultChain services in ap-southeast-2 (Sydney): one EC2 host (Docker Compose) behind an Elastic IP,
-  RDS PostgreSQL 16 in private subnets, Secrets Manager, S3 evidence bucket, CloudWatch Logs.
-  No SSH: shell access is through SSM Session Manager. Deploy with infra/aws/deploy-stack.sh.
+  VaultChain base in ap-southeast-2 (Sydney): VPC, RDS PostgreSQL 16 in private subnets, Secrets Manager,
+  S3 evidence bucket, CloudWatch Logs, and the GitHub OIDC deploy role. The services run on ECS Fargate in
+  the vaultchain-ecs stack (infra/aws/ecs.yaml). Deploy with infra/aws/deploy-stack.sh.
 
 Parameters:
-  Domain:
-    Type: String
-    Default: vaultchain.asia
-    Description: Apex domain. api.<Domain> and agent.<Domain> must point at the Elastic IP.
-  CorsOrigins:
-    Type: String
-    Description: Comma-separated frontend origins allowed to call api / agent.
-  ChainId:
-    Type: String
-    Default: "133"
-    AllowedValues: ["133", "177"]
-  RpcUrl:
-    Type: String
-    Default: https://testnet.hsk.xyz
-  RepoUrl:
-    Type: String
-    Default: https://github.com/ninefish051/vaultchain.git
-  RepoRef:
-    Type: String
-    Default: main
-  InstanceType:
-    Type: String
-    Default: t3.small   # Free account plan: only free-tier eligible types are allowed
   DbInstanceClass:
     Type: String
     Default: db.t4g.micro
@@ -45,10 +22,6 @@ Parameters:
     Description: >
       The same repository in GitHub's immutable subject format (owner@id/name@id), which this repo uses.
       gh api repos/OWNER/REPO/actions/oidc/customization/sub shows it as sub_claim_prefix.
-  AmiId:
-    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
-    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
-
 Resources:
   # ---------- network ----------
   Vpc:
@@ -112,23 +85,15 @@ Resources:
 
   # Private subnets keep the VPC's main route table: no internet route, RDS only.
 
-  HostSg:
-    Type: AWS::EC2::SecurityGroup
-    Properties:
-      GroupDescription: VaultChain host - HTTP/HTTPS only, no SSH (use SSM)
-      VpcId: !Ref Vpc
-      SecurityGroupIngress:
-        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: Caddy ACME + redirect }
-        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: api / agent }
-      Tags: [{ Key: Name, Value: vaultchain-host }]
-
   DbSg:
     Type: AWS::EC2::SecurityGroup
     Properties:
       GroupDescription: VaultChain RDS - Postgres from the host only
       VpcId: !Ref Vpc
+      # The ECS tasks get their own rule from the vaultchain-ecs stack (DbFromTasks). This inline rule
+      # covers the private subnets the tasks run in; keep a rule here so updates stay a diff.
       SecurityGroupIngress:
-        - { IpProtocol: tcp, FromPort: 5432, ToPort: 5432, SourceSecurityGroupId: !Ref HostSg }
+        - { IpProtocol: tcp, FromPort: 5432, ToPort: 5432, CidrIp: 10.40.10.0/23, Description: private subnets (ECS tasks) }
       Tags: [{ Key: Name, Value: vaultchain-db }]
 
   # ---------- data ----------
@@ -200,113 +165,7 @@ Resources:
       LogGroupName: /vaultchain/prod
       RetentionInDays: 30
 
-  # ---------- host ----------
-  HostRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: "2012-10-17"
-        Statement:
-          - Effect: Allow
-            Principal: { Service: ec2.amazonaws.com }
-            Action: sts:AssumeRole
-      ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
-      Policies:
-        - PolicyName: vaultchain-host
-          PolicyDocument:
-            Version: "2012-10-17"
-            Statement:
-              - Sid: ReadSecrets
-                Effect: Allow
-                Action: secretsmanager:GetSecretValue
-                Resource:
-                  - !Ref AppSecret
-                  - !GetAtt Db.MasterUserSecret.SecretArn
-              - Sid: Logs
-                Effect: Allow
-                # CreateLogGroup: the compose awslogs driver sets awslogs-create-group
-                Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogStreams]
-                Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/vaultchain/prod*"
-              - Sid: Evidence
-                Effect: Allow
-                Action: [s3:GetObject, s3:PutObject]
-                Resource: !Sub "${EvidenceBucket.Arn}/*"
-              - Sid: EvidenceList
-                Effect: Allow
-                Action: s3:ListBucket
-                Resource: !GetAtt EvidenceBucket.Arn
-
-  HostProfile:
-    Type: AWS::IAM::InstanceProfile
-    Properties: { Roles: [!Ref HostRole] }
-
-  Host:
-    Type: AWS::EC2::Instance
-    DependsOn: PublicDefaultRoute
-    Properties:
-      ImageId: !Ref AmiId
-      InstanceType: !Ref InstanceType
-      IamInstanceProfile: !Ref HostProfile
-      NetworkInterfaces:
-        - DeviceIndex: "0"
-          SubnetId: !Ref PublicSubnetA
-          GroupSet: [!Ref HostSg]
-          AssociatePublicIpAddress: true
-      BlockDeviceMappings:
-        - DeviceName: /dev/xvda
-          Ebs: { VolumeSize: 30, VolumeType: gp3, Encrypted: true }
-      MetadataOptions:
-        HttpTokens: required
-        HttpPutResponseHopLimit: 2
-      Tags: [{ Key: Name, Value: vaultchain-host }]
-      UserData:
-        Fn::Base64: !Sub |
-          #!/bin/bash
-          set -euxo pipefail
-          cat > /etc/vaultchain.env <<'EOF'
-          AWS_REGION=${AWS::Region}
-          DOMAIN=${Domain}
-          CORS_ORIGINS=${CorsOrigins}
-          CHAIN_ID=${ChainId}
-          RPC_URL=${RpcUrl}
-          REPO_URL=${RepoUrl}
-          REPO_REF=${RepoRef}
-          DB_HOST=${Db.Endpoint.Address}
-          DB_PORT=${Db.Endpoint.Port}
-          DB_SECRET_ARN=${Db.MasterUserSecret.SecretArn}
-          APP_SECRET_ID=vaultchain/prod
-          EVIDENCE_BUCKET=${EvidenceBucket}
-          EOF
-          dnf install -y git docker python3
-          mkdir -p /usr/local/lib/docker/cli-plugins
-          curl -fsSL "https://github.com/docker/compose/releases/download/v2.29.7/docker-compose-linux-x86_64" \
-            -o /usr/local/lib/docker/cli-plugins/docker-compose
-          chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
-          curl -fsSL "https://github.com/docker/buildx/releases/download/v0.17.1/buildx-v0.17.1.linux-amd64" \
-            -o /usr/local/lib/docker/cli-plugins/docker-buildx
-          chmod +x /usr/local/lib/docker/cli-plugins/docker-buildx
-          # 4 GB swap: building five Node images on 2 GB RAM needs it
-          if [ ! -f /swapfile ]; then fallocate -l 4G /swapfile && chmod 600 /swapfile && mkswap /swapfile; fi
-          swapon /swapfile || true
-          grep -q /swapfile /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
-          systemctl enable --now docker
-          git clone --recursive --branch "${RepoRef}" "${RepoUrl}" /opt/vaultchain
-          /opt/vaultchain/infra/aws/host-deploy.sh
-
-  HostEip:
-    Type: AWS::EC2::EIP
-    Properties:
-      Domain: vpc
-      Tags: [{ Key: Name, Value: vaultchain-host }]
-
-  HostEipAssoc:
-    Type: AWS::EC2::EIPAssociation
-    Properties:
-      AllocationId: !GetAtt HostEip.AllocationId
-      InstanceId: !Ref Host
-
-  # ---------- CI/CD: GitHub Actions deploys main through SSM, with short-lived OIDC credentials ----------
+  # ---------- CI/CD: GitHub Actions deploys main to ECS with short-lived OIDC credentials ----------
   GitHubOidc:
     Type: AWS::IAM::OIDCProvider
     Properties:
@@ -316,7 +175,7 @@ Resources:
   GitHubDeployRole:
     Type: AWS::IAM::Role
     Properties:
-      Description: Assumed by GitHub Actions on pushes to main; may only redeploy the VaultChain host.
+      Description: Assumed by GitHub Actions on pushes to main; may only push VaultChain images and deploy the VaultChain ECS services.
       MaxSessionDuration: 3600
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
@@ -331,24 +190,6 @@ Resources:
                   - !Sub "repo:${GitHubRepo}:ref:refs/heads/main"
                   - !Sub "repo:${GitHubRepoImmutable}:ref:refs/heads/main"
       Policies:
-        - PolicyName: redeploy-host
-          PolicyDocument:
-            Version: "2012-10-17"
-            Statement:
-              - Sid: RunDeployOnHost
-                Effect: Allow
-                Action: ssm:SendCommand
-                Resource:
-                  - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Host}"
-                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}::document/AWS-RunShellScript"
-              - Sid: ReadCommandResult
-                Effect: Allow
-                Action: [ssm:GetCommandInvocation, ssm:ListCommandInvocations]
-                Resource: "*"
-              - Sid: FindHost
-                Effect: Allow
-                Action: cloudformation:DescribeStacks
-                Resource: !Ref AWS::StackId
         - PolicyName: deploy-ecs
           PolicyDocument:
             Version: "2012-10-17"
@@ -401,11 +242,6 @@ Outputs:
   GitHubDeployRoleArn:
     Description: Set as the GitHub repository variable AWS_DEPLOY_ROLE_ARN.
     Value: !GetAtt GitHubDeployRole.Arn
-  ElasticIp:
-    Description: Give this to HSP for the allow-list; point api / agent DNS here (DNS only).
-    Value: !Ref HostEip
-  InstanceId:
-    Value: !Ref Host
   DbEndpoint:
     Value: !GetAtt Db.Endpoint.Address
   AppSecretArn:
