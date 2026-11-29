@@ -50,3 +50,45 @@ export async function requireVaultAdmin(req: FastifyRequest): Promise<Address> {
   }
   return a;
 }
+
+// ------------------------------------------------------------------ operations admins (highest off-chain privilege)
+
+const opsAdmins = () =>
+  (process.env.OPS_ADMINS ?? "")
+    .split(",")
+    .map((a) => a.trim().toLowerCase())
+    .filter(Boolean);
+
+/** Signatures already used for /admin requests, kept until they expire (one-time use). */
+const usedAdminSigs = new Map<string, number>();
+const ADMIN_SIG_TTL = 60;
+
+/**
+ * Operations back office. Stricter than the vault operator check:
+ * - its own allowlist, OPS_ADMINS (vault operators are not included; empty = /admin is closed to everyone);
+ * - every request is signed, reads included;
+ * - signatures are valid for 60 seconds instead of 5 minutes, and each one works once.
+ */
+export async function requireOpsAdmin(req: FastifyRequest): Promise<Address> {
+  const admins = opsAdmins();
+  if (!admins.length) {
+    const e = new AuthError("Operations back office is not enabled");
+    e.statusCode = 403;
+    throw e;
+  }
+  const timestamp = req.headers["x-vc-timestamp"] as string | undefined;
+  const age = Math.abs(Date.now() / 1000 - Number(timestamp));
+  if (!Number.isFinite(age) || age > ADMIN_SIG_TTL) throw new AuthError("Signature expired");
+  const a = await requireSigner(req);
+  if (!admins.includes(a.toLowerCase())) {
+    const e = new AuthError("Not an operations admin");
+    e.statusCode = 403;
+    throw e;
+  }
+  const sig = String(req.headers["x-vc-signature"]).toLowerCase();
+  const now = Date.now() / 1000;
+  for (const [k, exp] of usedAdminSigs) if (exp < now) usedAdminSigs.delete(k);
+  if (usedAdminSigs.has(sig)) throw new AuthError("Signature already used");
+  usedAdminSigs.set(sig, now + ADMIN_SIG_TTL * 2);
+  return a;
+}

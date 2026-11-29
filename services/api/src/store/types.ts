@@ -67,6 +67,32 @@ export interface NewListing {
   verified: boolean;
 }
 
+export type ListingStatus = "active" | "reserved" | "sold" | "cancelled";
+export type AdminListing = ListingView & { status: ListingStatus };
+
+export interface HspPaymentRow {
+  paymentRequestId: string;
+  target: "order" | "swap";
+  targetId: string;
+  payer: Address;
+  amountUsd: number;
+  status: string;
+  recordTx?: string;
+  lastError?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminAuditRow {
+  id: string;
+  admin: Address;
+  action: string;
+  target?: string;
+  detail: Record<string, unknown>;
+  ip?: string;
+  createdAt: string;
+}
+
 /** Persistence boundary: Postgres in production, in-memory demo data otherwise. */
 export interface Store {
   readonly mode: "postgres" | "demo";
@@ -111,4 +137,11 @@ export interface Store {
   recordHspPayment(p: { paymentRequestId: string; flowId: string; target: "order" | "swap"; targetId: Hex; payer: Address; amountUsd6: bigint }): Promise<void>;
   hspPayment(paymentRequestId: string): Promise<{ status: string; recordTx?: string; lastError?: string } | undefined>;
   setHspStatus(paymentRequestId: string, status: string): Promise<void>;
+
+  // operations back office
+  adminListings(limit: number): Promise<AdminListing[]>;
+  adminListing(id: string): Promise<AdminListing | undefined>;
+  listHspPayments(limit: number): Promise<HspPaymentRow[]>;
+  recordAdminAction(a: { admin: Address; action: string; target?: string; detail?: Record<string, unknown>; ip?: string }): Promise<void>;
+  adminAudit(limit: number): Promise<AdminAuditRow[]>;
 }

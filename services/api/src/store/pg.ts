@@ -10,7 +10,7 @@ import {
 } from "@vaultchain/db";
 import type { CardType, Listing, Offer, OrderDto, SwapDto, SwapOfferDto, VaultAsset } from "@vaultchain/shared";
 import { filterCards, newId } from "./common";
-import type { CardSummary, ListingView, Store, Proposal } from "./types";
+import type { AdminListing, CardSummary, ListingView, Store, Proposal } from "./types";
 
 const n = (v: unknown) => (v === null || v === undefined ? undefined : Number(v));
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : undefined);
@@ -336,6 +336,52 @@ export function createPgStore(db: Db): Store {
     },
     async setHspStatus(id, status) {
       await db.query("UPDATE hsp_payments SET status = $2, updated_at = now() WHERE payment_request_id = $1", [id, status]);
+    },
+
+    async adminListings(limit) {
+      const r = await db.query("SELECT * FROM listings ORDER BY created_at DESC LIMIT $1", [limit]);
+      return Promise.all(r.rows.map(async (row): Promise<AdminListing> => {
+        const l = rowToListing(row);
+        return { ...l, status: row.status, card: (await card(l.cardKey))!, price: await snapshot(db, l.cardKey) };
+      }));
+    },
+    async adminListing(id) {
+      const r = await db.query("SELECT * FROM listings WHERE id = $1", [id]);
+      if (!r.rows[0]) return undefined;
+      const l = rowToListing(r.rows[0]);
+      return { ...l, status: r.rows[0].status, card: (await card(l.cardKey))!, price: await snapshot(db, l.cardKey) };
+    },
+    async listHspPayments(limit) {
+      const r = await db.query("SELECT * FROM hsp_payments ORDER BY created_at DESC LIMIT $1", [limit]);
+      return r.rows.map((x) => ({
+        paymentRequestId: x.payment_request_id,
+        target: x.target,
+        targetId: x.target_id,
+        payer: x.payer,
+        amountUsd: Number(x.amount_usd6) / 1e6,
+        status: x.status,
+        recordTx: x.record_tx ?? undefined,
+        lastError: x.last_error ?? undefined,
+        createdAt: iso(x.created_at)!,
+        updatedAt: iso(x.updated_at)!,
+      }));
+    },
+    async recordAdminAction(a) {
+      await db.query("INSERT INTO admin_audit (admin, action, target, detail, ip) VALUES ($1,$2,$3,$4,$5)", [
+        lc(a.admin), a.action, a.target ?? null, JSON.stringify(a.detail ?? {}), a.ip ?? null,
+      ]);
+    },
+    async adminAudit(limit) {
+      const r = await db.query("SELECT * FROM admin_audit ORDER BY created_at DESC LIMIT $1", [limit]);
+      return r.rows.map((x) => ({
+        id: String(x.id),
+        admin: x.admin,
+        action: x.action,
+        target: x.target ?? undefined,
+        detail: x.detail ?? {},
+        ip: x.ip ?? undefined,
+        createdAt: iso(x.created_at)!,
+      }));
     },
   };
   return store;

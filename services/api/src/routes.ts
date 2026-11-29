@@ -14,9 +14,11 @@ import {
   vaultCardNFTAbi,
   DEFAULT_WINDOWS,
   GRADERS,
+  TERMINAL_ORDER,
+  TERMINAL_SWAP,
 } from "@vaultchain/shared";
 import { HspClient } from "@vaultchain/hsp";
-import { requireSigner, requireVaultAdmin } from "./auth";
+import { requireOpsAdmin, requireSigner, requireVaultAdmin } from "./auth";
 import { decrypt, encrypt } from "./crypto";
 import { readOrder, readSwap, tryChain } from "./chain";
 import { lookupPsaCert } from "./psa";
@@ -509,5 +511,75 @@ export function registerRoutes(app: FastifyInstance, store: Store) {
       disputes: [...orders.filter((o) => o.status === "Disputed"), ...swaps.filter((s) => s.status === "Disputed")],
       returns: orders.filter((o) => o.status === "BuyerDefault"),
     };
+  });
+
+  // ------------------------------------------------------------------ operations back office (OPS_ADMINS only)
+
+  const clientIp = (req: { headers: Record<string, unknown>; ip: string }) =>
+    String(req.headers["x-forwarded-for"] ?? req.ip).split(",")[0]!.trim();
+
+  /** Everything the operations page shows, in one signed request (each signature works once). */
+  app.get("/admin/overview", async (req) => {
+    const admin = await requireOpsAdmin(req);
+    const [orders, swaps, listings, offers, payments] = await Promise.all([
+      store.listOrders(),
+      store.listSwaps(),
+      store.adminListings(300),
+      store.listOffersFor({}),
+      store.listHspPayments(200),
+    ]);
+    await store.recordAdminAction({ admin, action: "view_overview", ip: clientIp(req) });
+    const audit = await store.adminAudit(100);
+
+    const now = Date.now();
+    const overdue = (deadline?: string) => !!deadline && new Date(deadline).getTime() < now;
+    const openOrders = orders.filter((o) => !TERMINAL_ORDER.includes(o.status));
+    const openSwaps = swaps.filter((s) => !TERMINAL_SWAP.includes(s.status));
+    const completed = orders.filter((o) => o.status === "Completed" || o.status === "BoughtOut");
+    const defaults = orders.filter((o) => o.status === "BuyerDefault" || o.status === "SellerDefault").length + swaps.filter((s) => s.status === "Defaulted").length;
+    const settled = completed.length + defaults;
+
+    return {
+      generatedAt: new Date(now).toISOString(),
+      stats: {
+        orders: orders.length,
+        openOrders: openOrders.length,
+        swaps: swaps.length,
+        openSwaps: openSwaps.length,
+        completedVolumeUsd: completed.reduce((t, o) => t + o.priceUsd, 0),
+        lockedDepositsUsd: openOrders.reduce((t, o) => t + o.depositUsd * 2, 0) + openSwaps.reduce((t, s) => t + s.depositUsd * 2, 0),
+        activeListings: listings.filter((l) => l.status === "active").length,
+        reservedListings: listings.filter((l) => l.status === "reserved").length,
+        openOffers: offers.filter((o) => o.status === "open").length,
+        defaultRatePct: settled ? Math.round((defaults / settled) * 1000) / 10 : 0,
+        hspFailed: payments.filter((p) => p.status === "failed").length,
+        hspPending: payments.filter((p) => p.status === "created" || p.status === "finalized").length,
+      },
+      alerts: {
+        overdueOrders: openOrders.filter((o) => overdue(o.deadline)).map((o) => o.orderId),
+        overdueSwaps: openSwaps.filter((s) => overdue(s.deadline)).map((s) => s.swapId),
+        disputes: [...orders.filter((o) => o.status === "Disputed").map((o) => o.orderId), ...swaps.filter((s) => s.status === "Disputed").map((s) => s.swapId)],
+        failedPayments: payments.filter((p) => p.status === "failed").map((p) => p.paymentRequestId),
+      },
+      orders,
+      swaps,
+      listings,
+      offers: offers.map(({ listing, ...o }) => ({ ...o, cardName: listing?.card.name, seller: listing?.seller })),
+      payments,
+      audit,
+    };
+  });
+
+  /** Take a listing off the market (fraud, wrong card, policy). A reason is required and logged. */
+  app.post("/admin/listings/:id/remove", async (req) => {
+    const admin = await requireOpsAdmin(req);
+    const { id } = z.object({ id: z.string().min(1).max(80) }).parse(req.params);
+    const { reason } = z.object({ reason: z.string().trim().min(4).max(500) }).parse(req.body);
+    const l = await store.adminListing(id);
+    if (!l) throw notFound("listing");
+    if (l.status !== "active") throw new HttpError(409, `Listing is ${l.status}; only active listings can be removed here`);
+    await store.cancelListing(id);
+    await store.recordAdminAction({ admin, action: "remove_listing", target: id, detail: { reason, seller: l.seller, priceUsd: l.priceUsd }, ip: clientIp(req) });
+    return { ok: true };
   });
 }

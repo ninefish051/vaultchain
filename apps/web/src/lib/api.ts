@@ -235,6 +235,10 @@ export const api = {
     signed<Proposal>("POST", "/proposals", body, a, s),
   setProposalStatus: (id: string, status: "accepted" | "cancelled", a: Address, s: SignMessage) =>
     signed<Proposal>("POST", `/proposals/${id}/status`, { status }, a, s),
+  // operations back office (OPS_ADMINS only; every call is signed, each signature works once)
+  adminOverview: (a: Address, s: SignMessage) => signed<AdminOverview>("GET", "/admin/overview", undefined, a, s),
+  adminRemoveListing: (id: string, reason: string, a: Address, s: SignMessage) =>
+    signed<{ ok: true }>("POST", `/admin/listings/${encodeURIComponent(id)}/remove`, { reason }, a, s),
   registerSlab: (body: unknown, a: Address, s: SignMessage) => signed<{ slabId: Hex; tokenId: string; metadataHash: Hex }>("POST", "/vault/slabs", body, a, s),
 
   // HSP (agent payments)
@@ -243,6 +247,43 @@ export const api = {
   hspSubmit: (body: { paymentRequestId: string; signature: Hex; payment_payload: unknown; payment_mandate_contents: unknown; cart_hash: string }) =>
     request<{ ok: true }>("/hsp/submit", { method: "POST", body: JSON.stringify(body) }),
 };
+
+export type AdminListing = ListingView & { status: "active" | "reserved" | "sold" | "cancelled" };
+export interface AdminOverview {
+  generatedAt: string;
+  stats: {
+    orders: number;
+    openOrders: number;
+    swaps: number;
+    openSwaps: number;
+    completedVolumeUsd: number;
+    lockedDepositsUsd: number;
+    activeListings: number;
+    reservedListings: number;
+    openOffers: number;
+    defaultRatePct: number;
+    hspFailed: number;
+    hspPending: number;
+  };
+  alerts: { overdueOrders: Hex[]; overdueSwaps: Hex[]; disputes: Hex[]; failedPayments: string[] };
+  orders: OrderDto[];
+  swaps: SwapDto[];
+  listings: AdminListing[];
+  offers: (Offer & { cardName?: string; seller?: Address })[];
+  payments: {
+    paymentRequestId: string;
+    target: "order" | "swap";
+    targetId: string;
+    payer: Address;
+    amountUsd: number;
+    status: string;
+    recordTx?: string;
+    lastError?: string;
+    createdAt: string;
+    updatedAt: string;
+  }[];
+  audit: { id: string; admin: Address; action: string; target?: string; detail: Record<string, unknown>; ip?: string; createdAt: string }[];
+}
 
 export interface HspPrepared {
   eip712: { domain: Record<string, unknown>; types: Record<string, { name: string; type: string }[]>; primaryType: string; message: Record<string, unknown> };

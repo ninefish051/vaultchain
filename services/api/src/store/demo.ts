@@ -9,7 +9,7 @@ import {
   type Offer,
 } from "@vaultchain/shared";
 import { filterCards, newId } from "./common";
-import type { CardSummary, ListingView, Store, Proposal } from "./types";
+import type { AdminAuditRow, AdminListing, CardSummary, ListingStatus, ListingView, Store, Proposal } from "./types";
 
 /**
  * In-memory store backed by the shared demo catalogue. Used when DATABASE_URL is not set, so the
@@ -22,6 +22,7 @@ export function createDemoStore(): Store {
   const offers = new Map<string, Offer>();
   const proposals = new Map<string, Proposal>();
   const hsp = new Map<string, { status: string }>();
+  const audit: AdminAuditRow[] = [];
   const cardByKey = new Map(DEMO_CARDS.map((c) => [c.cardKey, c]));
   const eq = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
@@ -166,6 +167,26 @@ export function createDemoStore(): Store {
     },
     async setHspStatus(id, status) {
       hsp.set(id, { status });
+    },
+
+    async adminListings(limit) {
+      return [...listings.values()]
+        .map((l): AdminListing => ({ ...view(l), status: l.status as ListingStatus }))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, limit);
+    },
+    async adminListing(id) {
+      const l = listings.get(id);
+      return l ? { ...view(l), status: l.status as ListingStatus } : undefined;
+    },
+    async listHspPayments() {
+      return [];
+    },
+    async recordAdminAction(a) {
+      audit.unshift({ id: String(audit.length + 1), admin: a.admin, action: a.action, target: a.target, detail: a.detail ?? {}, ip: a.ip, createdAt: new Date().toISOString() });
+    },
+    async adminAudit(limit) {
+      return audit.slice(0, limit);
     },
   };
   return store;
