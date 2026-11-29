@@ -11,6 +11,7 @@ import { errorMessage, useDeployment, useTx } from "@/lib/contracts";
 import { gradeLabel, usd } from "@/lib/format";
 import { KV, PageHeader, Spinner, TxStatus } from "@/components/ui";
 import { Select } from "@/components/Select";
+import { InfoTip } from "@/components/shop";
 
 function Sell() {
   const params = useSearchParams();
@@ -28,7 +29,6 @@ function Sell() {
   const [psa, setPsa] = useState<Record<string, unknown>>();
   const [price, setPrice] = useState(0);
   const [acceptsSwap, setAcceptsSwap] = useState(true);
-  const [swapWants, setSwapWants] = useState("");
   const [floor, setFloor] = useState(0);
   const [imageUrl, setImageUrl] = useState("");
   const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string }>();
@@ -45,7 +45,14 @@ function Sell() {
     try {
       setPsa(await api.psa(cert));
     } catch (e) {
-      setMsg({ tone: "err", text: `PSA lookup: ${errorMessage(e)}` });
+      const m = errorMessage(e);
+      setMsg(
+        /not configured/i.test(m)
+          ? { tone: "err", text: "PSA verification isn't switched on yet. You can still list; the listing will show as \"Cert not verified\"." }
+          : /not found/i.test(m)
+            ? { tone: "err", text: "PSA has no certificate with that number. Check the number on the slab label." }
+            : { tone: "err", text: `PSA lookup: ${m}` },
+      );
     }
   }
 
@@ -62,7 +69,7 @@ function Sell() {
         });
         if (hash) {
           await api.createListing(
-            { type: "vault", grader: asset.grader, certNumber: asset.certNumber, cardKey: asset.cardKey, priceUsd: price, acceptsSwap, swapWants: swapWants || undefined, images: card ? [card.imageUrl] : [], floorUsd: floor || undefined },
+            { type: "vault", grader: asset.grader, certNumber: asset.certNumber, cardKey: asset.cardKey, priceUsd: price, acceptsSwap, images: card ? [card.imageUrl] : [], floorUsd: floor || undefined },
             address,
             signMessageAsync,
           ).catch(() => undefined); // the indexer also picks up the Listed event
@@ -78,7 +85,6 @@ function Sell() {
             cardKey,
             priceUsd: price,
             acceptsSwap,
-            swapWants: swapWants || undefined,
             images: imageUrl ? [imageUrl] : card ? [card.imageUrl] : [],
             floorUsd: floor || undefined,
           },
@@ -170,10 +176,14 @@ function Sell() {
           </div>
           <div>
             <label className="label">Swaps</label>
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" className="accent-gold" checked={acceptsSwap} onChange={(e) => setAcceptsSwap(e.target.checked)} /> Open to card-for-card swaps
-            </label>
-            {acceptsSwap && <input className="input mt-2" value={swapWants} onChange={(e) => setSwapWants(e.target.value)} placeholder="What would you take? e.g. any PSA 10 Lugia" />}
+            <div className="flex items-center gap-2 text-sm">
+              <label className="flex cursor-pointer items-center gap-2">
+                <input type="checkbox" className="accent-gold" checked={acceptsSwap} onChange={(e) => setAcceptsSwap(e.target.checked)} /> Open to card-for-card swaps
+              </label>
+              <InfoTip>
+                Other collectors can offer one of their graded cards for yours, plus USDC to cover any price gap. You see every offer and choose to accept or decline; nothing swaps without your OK. If both cards are in the vault the swap is instant, otherwise both sides lock a deposit until the cards are shipped and checked.
+              </InfoTip>
+            </div>
           </div>
         </div>
 

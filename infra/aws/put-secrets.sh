@@ -3,7 +3,7 @@
 # value without echoing it, keeps what is already stored when you press Enter, and generates
 # SHIPPING_ENC_KEY (32-byte hex) the first time. Nothing is written to disk.
 #   AWS_PROFILE=... ./infra/aws/put-secrets.sh
-# Then apply on the host: ./infra/aws/redeploy.sh
+# Then apply it: gh workflow run ci.yml --ref main  (ECS tasks read the secret only at start)
 set -euo pipefail
 export AWS_REGION="${AWS_REGION:-ap-southeast-2}"
 ID="${SECRET_ID:-vaultchain/prod}"
