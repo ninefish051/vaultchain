@@ -9,7 +9,7 @@ const TABS = [
   { href: "/swap", label: "Swap", icon: ArrowLeftRight, match: ["/swap"] },
   { href: "/sell", label: "Sell", icon: Tag, match: ["/sell"] },
   { href: "/orders", label: "Orders", icon: ReceiptText, match: ["/orders", "/swaps"] },
-  { href: "/me", label: "Me", icon: User, match: ["/me", "/assets", "/vault", "/admin"] },
+  { href: "/me", label: "Me", icon: User, match: ["/me", "/assets", "/vault"] },
 ];
 
 /** Bottom navigation on phones (hidden from md up, where the header nav shows). */
