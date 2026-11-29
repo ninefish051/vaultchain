@@ -35,7 +35,8 @@ export default function HeroStage3D({
 
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+      // low-power: stay on the integrated GPU; a decorative scene must not wake the discrete one (heat, fans)
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "low-power" });
     } catch {
       cb.current.onFail();
       return;
@@ -107,7 +108,7 @@ export default function HeroStage3D({
     spot.position.copy(spotPos);
     spot.target.position.copy(spotTarget);
     spot.castShadow = true;
-    spot.shadow.mapSize.set(1024, 1024);
+    spot.shadow.mapSize.set(512, 512);
     spot.shadow.bias = -0.0004;
     spot.shadow.normalBias = 0.02;
     spot.shadow.camera.near = 3;
@@ -248,7 +249,7 @@ export default function HeroStage3D({
       const h = el!.clientHeight;
       if (!w || !h) return;
       narrow = w / h < 1.1; // the stand is square on phones (below sm), 5:4 elsewhere
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, narrow ? 1.75 : 2));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
       renderer.setSize(w, h, false);
       renderer.domElement.style.width = "100%";
       renderer.domElement.style.height = "100%";
@@ -285,6 +286,7 @@ export default function HeroStage3D({
       if (e.pointerType === "touch") return;
       toNdc(e);
       pointer.inside = true;
+      lastInput = performance.now();
     }
     function onLeave() {
       pointer.inside = false;
@@ -306,8 +308,23 @@ export default function HeroStage3D({
     const live = motePos.slice();
     const aim = new THREE.Vector3(0, 0.6, 0.1);
     let boost = 1;
+    // Frame budget: the motion is slow, so 30 fps looks the same as the display's 60–120 Hz at a
+    // fraction of the GPU work; after a few seconds without the pointer it idles at 20 fps.
+    let lastInput = 0;
+    let lastDraw = 0;
+    function tick(now: number) {
+      const fps = now - lastInput < 4000 ? 30 : 20;
+      if (now - lastDraw < 1000 / fps - 2) return;
+      lastDraw = now;
+      frame();
+    }
+    let prevT = 0;
     function frame() {
       const t = clock.getElapsedTime();
+      const dt = Math.min(0.1, t - prevT);
+      prevT = t;
+      // per-frame easing written for 60 fps, scaled to the real frame time
+      const ease = (f: number) => 1 - Math.pow(1 - f, dt * 60);
 
       if (pointer.inside) {
         hovered = pick();
@@ -321,8 +338,8 @@ export default function HeroStage3D({
         az = cards[hovered]!.group.position.z;
       } else if (pointer.inside) ax = pointer.x * 2.6;
       else ax = Math.sin(t * 0.3) * (narrow ? 0.3 : 1.05) + Math.sin(t * 0.71) * 0.12;
-      aim.x += (ax - aim.x) * (hovered >= 0 ? 0.07 : 0.035);
-      aim.z += (az - aim.z) * 0.035;
+      aim.x += (ax - aim.x) * ease(hovered >= 0 ? 0.07 : 0.035);
+      aim.z += (az - aim.z) * ease(0.035);
       spot.target.position.set(aim.x, 0.6, aim.z);
       spot.position.set(spotPos.x + aim.x * 0.8, spotPos.y, spotPos.z);
       beam.position.copy(spot.position);
@@ -330,7 +347,7 @@ export default function HeroStage3D({
       motes.position.x = aim.x * 0.7;
 
       // rhythm: a slow breath with a faint second beat; brighter while a card is picked out
-      boost += ((hovered >= 0 ? 1.45 : 1) - boost) * 0.06;
+      boost += ((hovered >= 0 ? 1.45 : 1) - boost) * ease(0.06);
       const pulse = 1 + 0.15 * Math.sin(t * 1.3) + 0.06 * Math.sin(t * 3.1 + 1.3);
       spot.intensity = SPOT * pulse * boost;
       beamMat.uniforms.strength!.value = BEAM * (0.85 + 0.15 * pulse) * pulse * boost;
@@ -338,7 +355,7 @@ export default function HeroStage3D({
 
       cards.forEach((c, i) => {
         const g = c.group;
-        c.lift += ((hovered === i ? 0.22 : 0) - c.lift) * 0.08;
+        c.lift += ((hovered === i ? 0.22 : 0) - c.lift) * ease(0.08);
         const float = c.slot.side ? Math.sin(t * 0.7 + i) * 0.02 : Math.sin(t * 0.9) * 0.045;
         g.position.y = c.baseY + float + c.lift;
         // shadow follows the height: higher = fainter and wider; pushed away from where the light is aimed
@@ -349,8 +366,8 @@ export default function HeroStage3D({
         sh.position.x = c.slot.x + (c.slot.x - aim.x) * 0.06;
         g.scale.setScalar(c.slot.scale * (1 + c.lift * 0.25));
         const k = c.slot.side ? 0.4 : 1;
-        g.rotation.y += (c.slot.rotY + pointer.x * 0.32 * k - g.rotation.y) * 0.06;
-        g.rotation.x += (pointer.y * 0.18 * k - g.rotation.x) * 0.06;
+        g.rotation.y += (c.slot.rotY + pointer.x * 0.32 * k - g.rotation.y) * ease(0.06);
+        g.rotation.x += (pointer.y * 0.18 * k - g.rotation.x) * ease(0.06);
       });
       for (let i = 0; i < MOTES; i++) {
         const s = moteSeed[i]!;
@@ -369,7 +386,7 @@ export default function HeroStage3D({
       const want = !reduced && onScreen && document.visibilityState === "visible";
       if (want !== running) {
         running = want;
-        renderer.setAnimationLoop(want ? frame : null);
+        renderer.setAnimationLoop(want ? tick : null);
       }
     }
     const io = new IntersectionObserver(([e]) => {
