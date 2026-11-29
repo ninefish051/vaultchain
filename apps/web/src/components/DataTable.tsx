@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsUpDown, Search, X } from "lucide-react";
 import { Select } from "./Select";
 
@@ -14,7 +14,7 @@ import { Select } from "./Select";
  *     columns={[
  *       { key: "id", title: "Order", render: (o) => <Link …>{short(o.orderId)}</Link> },
  *       { key: "price", title: "Price", align: "right", render: (o) => usd(o.priceUsd), sort: (a, b) => a.priceUsd - b.priceUsd },
- *       { key: "actions", title: "", render: (o) => <button …>Edit</button> },
+ *       { key: "actions", title: "", fixed: "right", render: (o) => <button …>Edit</button> },
  *     ]}
  *     search={{ placeholder: "Search…", text: (o) => [o.orderId, o.buyer] }}
  *     filters={[{ key: "status", label: "Status", value: (o) => o.status }]}
@@ -37,6 +37,8 @@ export type Column<T> = {
   width?: string | number;
   /** Allow the cell to wrap (cells stay on one line by default). */
   wrap?: boolean;
+  /** Keep the column in view when the table scrolls sideways (e.g. the actions column on the right). */
+  fixed?: "left" | "right";
   className?: string;
 };
 
@@ -73,6 +75,11 @@ type Props<T> = {
 
 const alignClass = { left: "text-left", right: "text-right", center: "text-center" } as const;
 
+// Pinned cells need opaque backgrounds that match the translucent ones of the rest of the row
+// (ink-700/50 header and ink-700/30 hover, both over the ink-800 panel), or scrolled content shows through.
+const PIN_BG = { head: "bg-[#18181a]", body: "bg-ink-800 group-hover:bg-[#161618]" } as const;
+const PIN_SHADOW = { left: "shadow-[8px_0_10px_-8px_rgba(0,0,0,0.7)]", right: "shadow-[-8px_0_10px_-8px_rgba(0,0,0,0.7)]" } as const;
+
 export function DataTable<T>({
   rows,
   columns,
@@ -94,6 +101,26 @@ export function DataTable<T>({
   const [sort, setSort] = useState<{ key: string; dir: "asc" | "desc" } | undefined>(defaultSort);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(initialPageSize);
+
+  // Which sides have hidden content, so pinned columns show a shadow only when something is under them.
+  const scroller = useRef<HTMLDivElement>(null);
+  const [hidden, setHidden] = useState({ left: false, right: false });
+  const measure = useCallback(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const left = el.scrollLeft > 1;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    setHidden((h) => (h.left === left && h.right === right ? h : { left, right }));
+  }, []);
+  useEffect(() => {
+    measure();
+    const el = scroller.current;
+    if (!el) return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => ro.disconnect();
+  }, [measure]);
 
   // filter → search → sort (local mode only)
   const filtered = useMemo(() => {
@@ -124,6 +151,13 @@ export function DataTable<T>({
   const filterOptions = (f: Filter<T>) => f.options ?? [...new Set(rows.map(f.value))].sort().map((v) => ({ value: v, label: v }));
   const anyFilter = !!q || Object.values(picked).some(Boolean);
   const hasToolbar = !!search || filters.length > 0 || !!actions;
+
+  /** Classes for a pinned header or body cell. */
+  function pin(c: Column<T>, part: "head" | "body") {
+    if (!c.fixed) return "";
+    const side = c.fixed;
+    return `sticky ${side === "right" ? "right-0" : "left-0"} z-10 ${PIN_BG[part]} ${hidden[side] ? PIN_SHADOW[side] : ""}`;
+  }
 
   function toggleSort(key: string) {
     setSort((s) => (s?.key !== key ? { key, dir: "asc" } : s.dir === "asc" ? { key, dir: "desc" } : undefined));
@@ -165,7 +199,7 @@ export function DataTable<T>({
       {notice}
 
       <div className="panel overflow-hidden">
-        <div className="overflow-x-auto">
+        <div ref={scroller} onScroll={measure} className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-ink-700/50 text-xs uppercase tracking-wide text-neutral-500">
               <tr>
@@ -176,7 +210,7 @@ export function DataTable<T>({
                       key={c.key}
                       style={{ width: c.width }}
                       aria-sort={dir ? (dir === "asc" ? "ascending" : "descending") : undefined}
-                      className={`whitespace-nowrap px-4 py-3 font-medium ${alignClass[c.align ?? "left"]}`}
+                      className={`whitespace-nowrap px-4 py-3 font-medium ${alignClass[c.align ?? "left"]} ${pin(c, "head")}`}
                     >
                       {c.sort && !remote ? (
                         <button className={`inline-flex items-center gap-1 uppercase hover:text-neutral-200 ${dir ? "text-gold" : ""}`} onClick={() => toggleSort(c.key)}>
@@ -203,10 +237,10 @@ export function DataTable<T>({
                   <tr
                     key={rowKey(r)}
                     onClick={onRowClick ? () => onRowClick(r) : undefined}
-                    className={`border-t border-ink-700 align-top hover:bg-ink-700/30 ${onRowClick ? "cursor-pointer" : ""}`}
+                    className={`group border-t border-ink-700 align-top hover:bg-ink-700/30 ${onRowClick ? "cursor-pointer" : ""}`}
                   >
                     {columns.map((c) => (
-                      <td key={c.key} className={`px-4 py-2.5 ${c.wrap ? "" : "whitespace-nowrap"} ${alignClass[c.align ?? "left"]} ${c.className ?? ""}`}>
+                      <td key={c.key} className={`px-4 py-2.5 ${c.wrap ? "" : "whitespace-nowrap"} ${alignClass[c.align ?? "left"]} ${pin(c, "body")} ${c.className ?? ""}`}>
                         {c.render(r, (current - 1) * size + i)}
                       </td>
                     ))}

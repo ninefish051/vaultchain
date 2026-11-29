@@ -7,6 +7,7 @@ import { api } from "@/lib/api";
 import { ago, short, usd } from "@/lib/format";
 import { Badge } from "@/components/ui";
 import { DataTable, type Filter } from "@/components/DataTable";
+import { Modal } from "@/components/Modal";
 import { useAdmin, useAdminData } from "./AdminContext";
 
 // ------------------------------------------------------------------ shared pieces
@@ -138,19 +139,24 @@ export function SwapsSection() {
 export function ListingsSection() {
   const data = useAdminData();
   const { address, sign, load } = useAdmin();
-  const [removing, setRemoving] = useState<string>();
+  type L = (typeof data.listings)[number];
+  const [removing, setRemoving] = useState<L>();
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string>();
 
-  async function remove(id: string) {
-    if (!address) return;
+  const openRemove = (l: L) => {
+    setRemoving(l);
+    setReason("");
+    setErr(undefined);
+  };
+  async function remove() {
+    if (!address || !removing) return;
     setBusy(true);
     setErr(undefined);
     try {
-      await api.adminRemoveListing(id, reason, address, sign);
+      await api.adminRemoveListing(removing.id, reason.trim(), address, sign);
       setRemoving(undefined);
-      setReason("");
       await load();
     } catch (e) {
       setErr(e instanceof Error ? e.message.split("\n")[0] : String(e));
@@ -168,7 +174,6 @@ export function ListingsSection() {
         rowKey={(l) => l.id}
         search={{ placeholder: "Search listing id, seller, cert, card…", text: (l) => [l.id, l.seller, l.certNumber, l.card?.name] }}
         filters={[...byStatus<(typeof data.listings)[number]>(), { key: "type", label: "types", value: (l) => l.type }]}
-        notice={err && <div className="mb-3 text-sm text-down">{err}</div>}
         empty="No listings"
         columns={[
           { key: "id", title: "Listing", render: (l) => <Link href={`/listings/${encodeURIComponent(l.id)}`} className="font-mono text-xs text-gold hover:underline">{l.id}</Link> },
@@ -185,20 +190,43 @@ export function ListingsSection() {
           { key: "seller", title: "Seller", render: (l) => <Mono>{short(l.seller)}</Mono> },
           { key: "created", title: "Created", render: (l) => ago(l.createdAt), sort: (a, b) => time(a.createdAt) - time(b.createdAt) },
           {
-            key: "actions", title: "", align: "right",
-            render: (l) =>
-              l.status !== "active" ? null : removing === l.id ? (
-                <div className="flex min-w-[320px] justify-end gap-2">
-                  <input className="input py-1.5" autoFocus placeholder="Reason (logged)" value={reason} onChange={(e) => setReason(e.target.value)} />
-                  <button className="btn-danger py-1.5" disabled={busy || reason.trim().length < 4} onClick={() => remove(l.id)}>{busy ? "Signing…" : "Remove"}</button>
-                  <button className="btn-ghost py-1.5" onClick={() => setRemoving(undefined)}>Cancel</button>
-                </div>
-              ) : (
-                <button className="btn-ghost py-1.5" onClick={() => { setRemoving(l.id); setReason(""); }}>Take down</button>
-              ),
+            key: "actions", title: "Actions", align: "right", fixed: "right",
+            render: (l) => (l.status === "active" ? <button className="btn-ghost px-3 py-1.5 text-xs" onClick={() => openRemove(l)}>Take down</button> : <span className="text-xs text-neutral-600">—</span>),
           },
         ]}
       />
+      <Modal
+        open={!!removing}
+        title="Take down listing"
+        busy={busy}
+        onClose={() => setRemoving(undefined)}
+        footer={
+          <>
+            <button className="btn-ghost py-2" disabled={busy} onClick={() => setRemoving(undefined)}>Cancel</button>
+            <button className="btn-danger py-2" disabled={busy || reason.trim().length < 4} onClick={remove}>{busy ? "Waiting for signature…" : "Take down"}</button>
+          </>
+        }
+      >
+        {removing && (
+          <>
+            <div className="rounded-xl border border-ink-600 bg-ink-900 px-3.5 py-3 text-sm">
+              <div className="font-medium">{removing.card?.name ?? "Card"} · <Mono>{removing.certNumber}</Mono></div>
+              <div className="mt-1 text-xs text-neutral-500">{removing.id} · {usd(removing.priceUsd)} · seller {short(removing.seller)}</div>
+            </div>
+            <label className="mt-4 block text-sm text-neutral-300" htmlFor="takedown-reason">Reason (required, recorded in the audit log)</label>
+            <textarea
+              id="takedown-reason"
+              className="input mt-1.5 min-h-24 resize-y"
+              placeholder="e.g. Cert number does not match the card"
+              value={reason}
+              maxLength={500}
+              onChange={(e) => setReason(e.target.value)}
+            />
+            <p className="mt-2 text-xs text-neutral-500">The listing leaves the market immediately. Your wallet signs this action.</p>
+            {err && <div className="mt-3 text-sm text-down">{err}</div>}
+          </>
+        )}
+      </Modal>
     </>
   );
 }
