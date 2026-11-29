@@ -16,7 +16,8 @@ coinbaseWallet.preference = "eoaOnly";
 
 export const wagmiConfig = getDefaultConfig({
   appName: "VaultChain",
-  projectId: process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID ?? "vaultchain-dev",
+  // `||`, not `??`: CI passes an empty string when the repo variable is not set.
+  projectId: process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID || "vaultchain-dev",
   chains,
   wallets: [{ groupName: "Popular", wallets: [metaMaskWallet, coinbaseWallet, rainbowWallet, walletConnectWallet] }],
   ssr: true,
