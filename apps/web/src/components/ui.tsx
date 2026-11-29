@@ -8,9 +8,11 @@ import { chainById } from "@vaultchain/shared";
 import type { TxState } from "@/lib/contracts";
 import { pct } from "@/lib/format";
 
+/** A percentage change. Anything that rounds to 0.00% is "no change": neutral, no sign. */
 export function Change({ value, className = "" }: { value?: number; className?: string }) {
   if (value === undefined) return <span className={`text-neutral-500 ${className}`}>—</span>;
-  return <span className={`${value > 0 ? "text-up" : value < 0 ? "text-down" : "text-neutral-400"} ${className}`}>{pct(value)}</span>;
+  if (Math.abs(value) < 0.005) return <span className={`text-neutral-400 ${className}`}>0.00%</span>;
+  return <span className={`${value > 0 ? "text-up" : "text-down"} ${className}`}>{pct(value)}</span>;
 }
 
 export function Badge({ tone = "neutral", children }: { tone?: "gold" | "neutral" | "up" | "down" | "blue"; children: ReactNode }) {

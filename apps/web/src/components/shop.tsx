@@ -73,19 +73,24 @@ export function Perk({ icon: Icon, children }: { icon: Icon; children: ReactNode
   );
 }
 
-/** Price compared with the oracle fair value: green when it is a deal. */
-export function FairChip({ price, fair }: { price: number; fair?: number }) {
+/**
+ * Price compared with the oracle fair value: green when it is a deal.
+ * `compact` (product tiles) shows only the arrow and the percentage; the full wording is in the title.
+ */
+export function FairChip({ price, fair, compact = false }: { price: number; fair?: number; compact?: boolean }) {
   if (!fair) return null;
   const diff = ((price - fair) / fair) * 100;
   if (Math.abs(diff) < 0.5) {
-    return <span className="chip border-ink-500 bg-ink-700 text-neutral-300">At fair value</span>;
+    return <span className="chip whitespace-nowrap border-ink-500 bg-ink-700 text-neutral-300" title="Asking price is at the fair value">{compact ? "Fair" : "At fair value"}</span>;
   }
   const below = diff < 0;
   const Icon = below ? TrendingDown : TrendingUp;
+  const words = `${Math.abs(diff).toFixed(1)}% ${below ? "below" : "above"} fair value`;
   return (
-    <span className={`chip ${below ? "border-up/40 bg-up/10 text-up" : "border-gold/30 bg-gold/10 text-gold"}`}>
+    <span className={`chip whitespace-nowrap ${below ? "border-up/40 bg-up/10 text-up" : "border-gold/30 bg-gold/10 text-gold"}`} title={words}>
       <Icon className="h-3 w-3" strokeWidth={2.25} />
-      {Math.abs(diff).toFixed(1)}% {below ? "below" : "above"} fair
+      {compact ? `${Math.abs(diff).toFixed(1)}%` : `${Math.abs(diff).toFixed(1)}% ${below ? "below" : "above"} fair`}
+      {compact && <span className="sr-only">{below ? " below" : " above"} fair value</span>}
     </span>
   );
 }

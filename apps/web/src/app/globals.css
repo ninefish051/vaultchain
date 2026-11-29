@@ -109,3 +109,18 @@ body {
     display: none;
   }
 }
+
+
+/* ---- homepage 3D stand: soft edges on all four sides (components/home/stage.ts) */
+@layer components {
+  .stage-fade {
+    -webkit-mask-image:
+      linear-gradient(to bottom, transparent 0%, #000 32%, #000 84%, transparent 100%),
+      linear-gradient(to right, transparent 0%, #000 16%, #000 84%, transparent 100%);
+    -webkit-mask-composite: source-in;
+    mask-image:
+      linear-gradient(to bottom, transparent 0%, #000 32%, #000 84%, transparent 100%),
+      linear-gradient(to right, transparent 0%, #000 16%, #000 84%, transparent 100%);
+    mask-composite: intersect;
+  }
+}
