@@ -24,7 +24,7 @@ function matchingAsset(o: SwapOfferDto, assets: VaultAsset[] | undefined): Vault
   return mine.find((a) => a.cardKey.toLowerCase() === o.wantCardKey?.toLowerCase());
 }
 
-function VaultOfferRow({ o, cards, assets }: { o: SwapOfferDto; cards: CardType[]; assets: VaultAsset[] | undefined }) {
+function VaultOfferRow({ o, cards, assets, wantedCardKey }: { o: SwapOfferDto; cards: CardType[]; assets: VaultAsset[] | undefined; wantedCardKey?: string }) {
   const { address } = useAccount();
   const publicClient = usePublicClient();
   const { deployment } = useDeployment();
@@ -55,7 +55,7 @@ function VaultOfferRow({ o, cards, assets }: { o: SwapOfferDto; cards: CardType[
     <div className="px-4 py-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span>
-          #{o.id} by {short(o.maker)} · gives {name(o.giveCardKey)} · wants {o.wantSlabId ? name(o.wantCardKey) || "a specific slab" : `any ${name(o.wantCardKey)}`}
+          #{o.id} by {short(o.maker)} · gives {name(o.giveCardKey)} · wants {o.wantSlabId ? name(o.wantCardKey ?? wantedCardKey) : `any ${name(o.wantCardKey)}`}
         </span>
         <span className="flex items-center gap-3">
           <span className="text-neutral-400">
@@ -125,7 +125,14 @@ export default function SwapHall() {
         <Section title="Open vault swap offers">
           <div className="panel divide-y divide-ink-700">
             {offers.data!.map((o) => (
-              <VaultOfferRow key={o.id} o={o} cards={cards.data ?? []} assets={assets.data} />
+              <VaultOfferRow
+                key={o.id}
+                o={o}
+                cards={cards.data ?? []}
+                assets={assets.data}
+                // Offers for one specific slab carry only its id; the card type comes from that slab's listing.
+                wantedCardKey={listings.data?.find((l) => l.slabId.toLowerCase() === o.wantSlabId?.toLowerCase())?.cardKey}
+              />
             ))}
           </div>
         </Section>
