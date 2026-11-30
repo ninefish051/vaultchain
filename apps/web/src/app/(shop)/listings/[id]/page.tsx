@@ -42,7 +42,7 @@ export default function ListingPage({ params }: { params: Promise<{ id: string }
     return () => clearTimeout(t);
   }, [l, price]);
 
-  if (isLoading) return <div className="container-page"><Spinner /></div>;
+  if (isLoading) return <div className="container-page"><Spinner page /></div>;
   if (!l?.card) return <div className="container-page pt-10"><Empty title="Listing not found" /></div>;
   const mine = address?.toLowerCase() === l.seller.toLowerCase();
 
@@ -135,13 +135,28 @@ export default function ListingPage({ params }: { params: Promise<{ id: string }
             {mine ? (
               <p className="muted mt-5">This is your listing. Manage it from <Link href="/assets" className="text-gold">Assets</Link>.</p>
             ) : l.type === "vault" ? (
-              <>
-                <button className="btn-gold mt-5 w-full py-3 text-base" disabled={!isConnected || !deployment || tx.state.status === "pending"} onClick={buyVault}>
-                  <Zap className="h-4 w-4" />
-                  {isConnected ? `Buy now · ${usd(l.priceUsd)}` : "Connect a wallet to buy"}
-                </button>
-                <TxStatus state={tx.state} />
-              </>
+              tx.state.status === "success" ? (
+                <>
+                  <div className="mt-5 flex items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm">
+                    <BadgeCheck className="h-5 w-5 shrink-0 text-emerald-400" />
+                    <div>
+                      <div className="font-semibold text-white">It's yours</div>
+                      <div className="text-neutral-300">
+                        The card is in your vault. <Link href="/assets" className="text-gold underline">See my cards</Link>
+                      </div>
+                    </div>
+                  </div>
+                  <TxStatus state={tx.state} />
+                </>
+              ) : (
+                <>
+                  <button className="btn-gold mt-5 w-full py-3 text-base" disabled={!isConnected || !deployment || tx.state.status === "pending"} onClick={buyVault}>
+                    <Zap className="h-4 w-4" />
+                    {isConnected ? `Buy now · ${usd(l.priceUsd)}` : "Connect a wallet to buy"}
+                  </button>
+                  <TxStatus state={tx.state} />
+                </>
+              )
             ) : (
               <>
                 <div className="mt-5">
@@ -163,8 +178,8 @@ export default function ListingPage({ params }: { params: Promise<{ id: string }
                     <Fact
                       icon={Lock}
                       label="Deposit"
-                      value={`${usd(quote.depositUsd, true)} · ${bps(quote.depositBps)}`}
-                      tip="Both sides lock the same deposit. Whoever backs out compensates the other. You get it back when the deal completes."
+                      value={`≈ ${usd(quote.depositUsd, true)} · ${bps(quote.depositBps)}`}
+                      tip="Both sides lock the same deposit. Whoever backs out compensates the other. You get it back when the deal completes. The exact amount is fixed when the seller countersigns, from the on-chain price at that moment; you see it on the order before you lock anything."
                     />
                     <Fact icon={ShieldCheck} label="You pay" value={usd(price)} tip="You pay the full price after the vault check passes. Your deposit comes back when the deal completes." />
                   </div>

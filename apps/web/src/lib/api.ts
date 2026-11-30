@@ -66,7 +66,8 @@ export class ApiError extends Error {
 export let usingDemoData = false;
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(`${API_URL}${path}`, { ...init, headers: { "content-type": "application/json", ...init?.headers } });
+  // no-store: orders, assets and listings change with every transaction; never serve them from the HTTP cache.
+  const r = await fetch(`${API_URL}${path}`, { cache: "no-store", ...init, headers: { "content-type": "application/json", ...init?.headers } });
   if (!r.ok) {
     let msg = r.statusText;
     try {
@@ -133,7 +134,8 @@ export type ShippingTarget = "order" | "swap" | "redeem";
 export type OfferWithListing = Offer & { listing?: ListingView };
 
 export const api = {
-  config: () => read<{ chainId: number | null; vaultShippingAddress: string }>("/config", () => ({ chainId: null, vaultShippingAddress: "VaultChain Vault (demo)" })),
+  config: () =>
+    read<{ chainId: number | null; vaultShippingAddress: string; vaultShippingConfigured?: boolean }>("/config", () => ({ chainId: null, vaultShippingAddress: "VaultChain Vault (demo)", vaultShippingConfigured: false })),
   offersFor: (q: { buyer?: Address; seller?: Address }) =>
     read<OfferWithListing[]>(`/offers?${new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][])}`, () => []),
   shippingStatus: (target: ShippingTarget, targetId: string, wallet: Address) =>
@@ -222,7 +224,8 @@ export const api = {
       })),
     ),
   psa: (cert: string) => request<Record<string, string | number | undefined>>(`/psa/${cert}`),
-  vaultQueue: () => request<{ inspectOrders: OrderDto[]; inspectSwaps: SwapDto[]; deliveries: (OrderDto | SwapDto)[]; disputes: (OrderDto | SwapDto)[]; returns: OrderDto[] }>("/vault/queue"),
+  vaultQueue: () =>
+    request<{ redemptions?: VaultAsset[]; inspectOrders: OrderDto[]; inspectSwaps: SwapDto[]; deliveries: (OrderDto | SwapDto)[]; disputes: (OrderDto | SwapDto)[]; returns: OrderDto[] }>("/vault/queue"),
   hspStatus: (id: string) => request<{ status: string; recordTx?: string; lastError?: string }>(`/hsp/${id}`),
 
   // writes (wallet-signed)
@@ -231,7 +234,11 @@ export const api = {
   createOffer: (body: { listingId: string; priceUsd: number; viaAgent?: boolean }, a: Address, s: SignMessage) => signed<Offer>("POST", "/offers", body, a, s),
   respondOffer: (id: string, body: { listingId: string; action: "accept" | "reject" | "counter"; counterUsd?: number }, a: Address, s: SignMessage) =>
     signed<Offer>("POST", `/offers/${id}/respond`, body, a, s),
-  createProposal: (body: { kind: "order" | "swap"; counterparty: Address; terms: Record<string, unknown>; proposerSig: Hex }, a: Address, s: SignMessage) =>
+  createProposal: (
+    body: { kind: "order" | "swap"; counterparty: Address; terms: Record<string, unknown>; proposerSig: Hex; slabs?: { grader: string; certNumber: string; cardKey: Hex }[] },
+    a: Address,
+    s: SignMessage,
+  ) =>
     signed<Proposal>("POST", "/proposals", body, a, s),
   setProposalStatus: (id: string, status: "accepted" | "cancelled", a: Address, s: SignMessage) =>
     signed<Proposal>("POST", `/proposals/${id}/status`, { status }, a, s),

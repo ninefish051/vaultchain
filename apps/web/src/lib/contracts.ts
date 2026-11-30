@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { BaseError, erc20Abi, maxUint256, type Abi, type Address, type Hex } from "viem";
 import { useAccount, useChainId, usePublicClient, useWriteContract } from "wagmi";
 import { getDeployment } from "@vaultchain/shared";
@@ -33,7 +34,18 @@ export function useTx() {
   const { address } = useAccount();
   const publicClient = usePublicClient();
   const { writeContractAsync } = useWriteContract();
+  const queryClient = useQueryClient();
   const [state, setState] = useState<TxState>({ status: "idle" });
+
+  /**
+   * After a confirmed transaction every page's data is stale: API reads (orders, assets, listings)
+   * and wagmi reads (USDC balance). Refetch now for on-chain reads, and again after the indexer has
+   * had time to mirror the event into the API (it lags the chain by a few seconds).
+   */
+  const refreshAfterTx = useCallback(() => {
+    void queryClient.invalidateQueries();
+    for (const ms of [4_000, 12_000]) setTimeout(() => void queryClient.invalidateQueries(), ms);
+  }, [queryClient]);
 
   const write: WriteFn = useCallback(
     async (call: WriteCall) => {
@@ -54,13 +66,16 @@ export function useTx() {
       try {
         const hash = await fn(write);
         setState({ status: "success", hash: hash ?? undefined });
+        refreshAfterTx();
         return hash;
       } catch (e) {
         setState({ status: "error", error: errorMessage(e) });
+        // An earlier write in a multi-step run (e.g. an approval) may have landed before the failure.
+        refreshAfterTx();
         return undefined;
       }
     },
-    [write],
+    [write, refreshAfterTx],
   );
 
   return { state, run, reset: () => setState({ status: "idle" }) };

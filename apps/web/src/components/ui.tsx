@@ -57,9 +57,14 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
   );
 }
 
-export function Spinner({ label }: { label?: string }) {
+/**
+ * `page`: the whole page is loading, so centre the spinner in the viewport instead of the top-left corner.
+ * `row`: inside a list panel, padded like the panel's rows and empty states so it lines up with them.
+ */
+export function Spinner({ label, page, row }: { label?: string; page?: boolean; row?: boolean }) {
+  const layout = page ? "min-h-[60vh] justify-center" : row ? "px-4 py-6 text-sm" : "py-10";
   return (
-    <div className="flex items-center gap-2 py-10 text-neutral-400">
+    <div className={`flex items-center gap-2 text-neutral-400 ${layout}`}>
       <Loader2 className="h-4 w-4 animate-spin" /> {label ?? "Loading…"}
     </div>
   );

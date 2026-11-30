@@ -17,7 +17,7 @@ export default function CardPage({ params }: { params: Promise<{ cardKey: string
   const { cardKey } = use(params);
   const { data, isLoading, error } = useQuery({ queryKey: ["card", cardKey], queryFn: () => api.card(cardKey) });
 
-  if (isLoading) return <div className="container-page"><Spinner /></div>;
+  if (isLoading) return <div className="container-page"><Spinner page /></div>;
   if (error || !data?.card) return <div className="container-page pt-10"><Empty title="Card not found" /></div>;
   const { card, price, history, sales, listings } = data;
 

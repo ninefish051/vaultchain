@@ -42,11 +42,15 @@ export function Credits() {
         <div className="text-2xl font-bold text-gold">{usd(fromUsd6(order + swap), true)}</div>
         <div className="text-xs text-neutral-400">Returned deposits, sale proceeds, top-ups and compensation.</div>
       </div>
-      <div>
+      {/* Right-aligned column: the status line under the button is wider than the button and must not
+          pull it to the left when it appears. */}
+      <div className="flex w-full flex-col items-end gap-1 sm:w-72">
         <button className="btn-gold" onClick={withdraw} disabled={tx.state.status === "pending"}>
           Withdraw USDC
         </button>
-        <TxStatus state={tx.state} />
+        <div className="w-full [&>*]:ml-auto">
+          <TxStatus state={tx.state} />
+        </div>
       </div>
     </div>
   );

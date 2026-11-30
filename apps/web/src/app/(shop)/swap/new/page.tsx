@@ -93,7 +93,10 @@ function NewSwap() {
       const b = buildLeg({ owner: want.seller, cardKey: want.cardKey, slabId: want.slabId, certNumber: want.certNumber, vaulted: want.type === "vault", counterpartyKeepsInVault: keepInVault });
       const terms = buildSwapTerms(a, b, topUp, quote.topUpFrom === 0 ? 0 : (quote.topUpFrom as 1 | 2));
       const sig = await signTypedDataAsync(swapTypedData(chainId, deployment.swapEscrow, terms));
-      await api.createProposal({ kind: "swap", counterparty: want.seller, terms: toJson(terms), proposerSig: sig }, address, signMessageAsync);
+      // A physical slab is identified on-chain only by its slab id; send its certificate so the NFT
+      // minted for it when the swap completes shows the cert number.
+      const slabs = source === "physical" && myCardKey ? [{ grader, certNumber: cert, cardKey: myCardKey }] : [];
+      await api.createProposal({ kind: "swap", counterparty: want.seller, terms: toJson(terms), proposerSig: sig, slabs }, address, signMessageAsync);
       setMsg({ tone: "ok", text: "Swap proposal signed and sent. When the other side countersigns, both lock deposits from Orders." });
       setTimeout(() => router.push("/orders"), 1500);
     } catch (e) {

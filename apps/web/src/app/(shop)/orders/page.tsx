@@ -119,7 +119,7 @@ export default function OrdersPage() {
 
       <h2 className="mt-10 text-lg font-semibold">Waiting for signatures</h2>
       <div className="panel mt-3 divide-y divide-ink-700">
-        {proposals.isLoading ? <Spinner /> : open.length === 0 ? <div className="px-4 py-6 text-sm text-neutral-500">Nothing waiting.</div> : open.map((p) => <ProposalRow key={p.id} p={p} me={address} />)}
+        {proposals.isLoading ? <Spinner row /> : open.length === 0 ? <div className="px-4 py-6 text-sm text-neutral-500">Nothing waiting.</div> : open.map((p) => <ProposalRow key={p.id} p={p} me={address} />)}
       </div>
 
       <Offers me={address} />
@@ -127,7 +127,7 @@ export default function OrdersPage() {
       <h2 className="mt-10 text-lg font-semibold">Escrow orders</h2>
       <div className="panel mt-3 divide-y divide-ink-700">
         {orders.isLoading ? (
-          <Spinner />
+          <Spinner row />
         ) : (orders.data ?? []).length === 0 ? (
           <div className="px-4 py-6 text-sm text-neutral-500">No orders yet.</div>
         ) : (
@@ -151,7 +151,7 @@ export default function OrdersPage() {
       <h2 className="mt-10 text-lg font-semibold">Swaps</h2>
       <div className="panel mt-3 divide-y divide-ink-700">
         {swaps.isLoading ? (
-          <Spinner />
+          <Spinner row />
         ) : (swaps.data ?? []).length === 0 ? (
           <div className="px-4 py-6 text-sm text-neutral-500">No swaps yet.</div>
         ) : (

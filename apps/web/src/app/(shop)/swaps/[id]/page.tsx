@@ -52,7 +52,7 @@ export default function SwapPage({ params }: { params: Promise<{ id: string }> }
   });
 
   if (!deployment) return <div className="container-page pt-10"><Empty title="Connect to a network where VaultChain is deployed" /></div>;
-  if (isLoading) return <div className="container-page"><Spinner /></div>;
+  if (isLoading) return <div className="container-page"><Spinner page /></div>;
   if (!s || s.status === 0) return <div className="container-page pt-10"><Empty title="Swap not found on this network" /></div>;
 
   const status = SWAP_STATUS[s.status]!;

@@ -90,7 +90,12 @@ export function VaultAddress() {
   return (
     <div className="rounded-xl border border-gold/40 bg-gold/5 p-3 text-sm">
       <div className="label text-gold">Ship your slab to</div>
-      <div className="whitespace-pre-line">{cfg.data?.vaultShippingAddress ?? "…"}</div>
+      {cfg.data && cfg.data.vaultShippingConfigured === false ? (
+        <div className="text-amber-300">The vault's shipping address is not published yet. Contact support for it before you ship; do not send to a placeholder address.</div>
+      ) : (
+        // The API turns "\n" in the configured value into line breaks; also cope with an older API that does not.
+        <div className="whitespace-pre-line">{cfg.data?.vaultShippingAddress.replace(/\\n/g, "\n") ?? "…"}</div>
+      )}
       <div className="mt-1 text-xs text-neutral-400">Pack the slab in a rigid case, insure the parcel, and keep the tracking number.</div>
     </div>
   );

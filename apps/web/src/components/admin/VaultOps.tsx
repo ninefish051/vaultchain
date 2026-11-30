@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { keccak256, toBytes, type Abi, type Hex } from "viem";
 import { useAccount, useSignMessage } from "wagmi";
@@ -32,6 +32,14 @@ export function VaultOps() {
   const [award, setAward] = useState(0);
   const [msg, setMsg] = useState<string>();
   const [addresses, setAddresses] = useState<Record<string, string>>({});
+
+  // Messages and fetched addresses belong to the wallet that produced them; clear them on switch.
+  useEffect(() => {
+    setMsg(undefined);
+    setAddresses({});
+    tx.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [address]);
 
   async function showAddress(target: "order" | "swap" | "redeem", id: string) {
     if (!address) return;
@@ -105,6 +113,37 @@ export function VaultOps() {
         <div className="mt-8"><Empty title="Queue unavailable">The API needs a database and indexer to list pending work.</Empty></div>
       ) : (
         <div className="mt-8 grid gap-6">
+          <div className="panel p-5">
+            <div className="font-semibold">Redemptions ({queue.data!.redemptions?.length ?? 0})</div>
+            <p className="mt-1 text-xs text-neutral-500">Owners asked for the physical slab. Ship it to their address, then mark it handed over (this burns the NFT).</p>
+            {(queue.data!.redemptions ?? []).map((a) => {
+              const c = (cards.data ?? DEMO_CARDS).find((x) => x.cardKey === a.cardKey);
+              return (
+                <div key={a.tokenId} className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-ink-700 pt-3 text-sm">
+                  <span>
+                    {c ? `${c.name} · ${gradeLabel(c)}` : short(a.cardKey)} · cert {a.certNumber || "—"} · owner <span className="font-mono">{short(a.owner)}</span>
+                  </span>
+                  <span className="flex gap-2">
+                    <button className="btn-ghost py-1.5" onClick={() => showAddress("redeem", a.tokenId)}>View address</button>
+                    <button
+                      className="btn-gold py-1.5"
+                      onClick={() => tx.run((w) => w({ address: d.nft, abi: vaultCardNFTAbi as Abi, functionName: "completeRedeem", args: [BigInt(a.tokenId)], label: "Completing redemption" }))}
+                    >
+                      Handed over
+                    </button>
+                    <button
+                      className="btn-danger py-1.5"
+                      onClick={() => tx.run((w) => w({ address: d.nft, abi: vaultCardNFTAbi as Abi, functionName: "cancelRedeem", args: [BigInt(a.tokenId)], label: "Cancelling redemption" }))}
+                    >
+                      Cancel
+                    </button>
+                  </span>
+                  {addresses[a.tokenId] && <div className="basis-full text-xs text-neutral-300">{addresses[a.tokenId]}</div>}
+                </div>
+              );
+            })}
+          </div>
+
           <div className="panel p-5">
             <div className="font-semibold">Orders to inspect ({queue.data!.inspectOrders.length})</div>
             {queue.data!.inspectOrders.map((o) => (

@@ -53,7 +53,7 @@ export default function OrderPage({ params }: { params: Promise<{ id: string }> 
   });
 
   if (!deployment) return <div className="container-page pt-10"><Empty title="Connect to a network where VaultChain is deployed" /></div>;
-  if (isLoading) return <div className="container-page"><Spinner /></div>;
+  if (isLoading) return <div className="container-page"><Spinner page /></div>;
   if (!o || o.status === 0) return <div className="container-page pt-10"><Empty title="Order not found on this network" /></div>;
 
   const status = ORDER_STATUS[o.status]!;
