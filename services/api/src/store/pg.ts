@@ -54,6 +54,31 @@ const rowToProposal = (r: any): Proposal => ({
   createdAt: iso(r.created_at)!,
 });
 
+/**
+ * Vault NFTs with their certificate. `slabs` is filled by vault intake, escrow listings and trade
+ * proposals; for NFTs minted before those were recorded, fall back to the slab's latest listing for
+ * the cert number and to the card type for the grader (never guess "PSA").
+ */
+const ASSET_SELECT = `
+  SELECT a.*, COALESCE(s.cert_number, l.cert_number) AS cert_number, COALESCE(s.grader, c.grader) AS grader
+  FROM assets a
+  LEFT JOIN slabs s ON s.slab_id = a.slab_id
+  LEFT JOIN cards c ON c.card_key = a.card_key
+  LEFT JOIN LATERAL (
+    SELECT cert_number FROM listings WHERE slab_id = a.slab_id ORDER BY created_at DESC LIMIT 1
+  ) l ON true`;
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const toAsset = (x: any): VaultAsset => ({
+  tokenId: x.token_id,
+  slabId: x.slab_id,
+  cardKey: x.card_key,
+  owner: x.owner,
+  custody: x.custody,
+  certNumber: x.cert_number ?? "",
+  grader: x.grader ?? "PSA",
+});
+
 export function createPgStore(db: Db): Store {
   const cardCache = new Map<string, CardType>();
   const card = async (key: Hex) => {
@@ -280,20 +305,19 @@ export function createPgStore(db: Db): Store {
       return r.rows[0] ? toSwap(r.rows[0]) : undefined;
     },
     async listAssets(owner) {
-      const r = await db.query(
-        `SELECT a.*, s.cert_number, s.grader FROM assets a LEFT JOIN slabs s ON s.slab_id = a.slab_id
-         WHERE a.owner = $1 ORDER BY a.updated_at DESC`,
-        [lc(owner)],
+      const r = await db.query(`${ASSET_SELECT} WHERE a.owner = $1 ORDER BY a.updated_at DESC`, [lc(owner)]);
+      return r.rows.map(toAsset);
+    },
+    async listAssetsByCustody(custody) {
+      const r = await db.query(`${ASSET_SELECT} WHERE a.custody = $1 ORDER BY a.updated_at ASC`, [custody]);
+      return r.rows.map(toAsset);
+    },
+    async ensureSlab(s) {
+      await db.query(
+        `INSERT INTO slabs (slab_id, card_key, grader, cert_number, metadata, metadata_hash) VALUES ($1,$2,$3,$4,$5,$6)
+         ON CONFLICT DO NOTHING`,
+        [s.slabId.toLowerCase(), s.cardKey, s.grader, s.certNumber, JSON.stringify(s.metadata), s.metadataHash],
       );
-      return r.rows.map((x): VaultAsset => ({
-        tokenId: x.token_id,
-        slabId: x.slab_id,
-        cardKey: x.card_key,
-        owner: x.owner,
-        custody: x.custody,
-        certNumber: x.cert_number ?? "",
-        grader: x.grader ?? "PSA",
-      }));
     },
 
     async slabInfo(slabId) {

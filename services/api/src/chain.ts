@@ -2,6 +2,7 @@ import type { Hex } from "viem";
 import {
   ORDER_STATUS,
   SWAP_STATUS,
+  cardPriceOracleAbi,
   fromUsd6,
   swapEscrowAbi,
   vaultEscrowAbi,
@@ -20,6 +21,19 @@ export function tryChain() {
 }
 
 const iso = (s: bigint) => (s > 0n ? new Date(Number(s) * 1000).toISOString() : undefined);
+
+/**
+ * The price the escrow contracts size deposits from: the oracle's current point for the card.
+ * The API's price snapshot can be ahead of or behind it between publisher runs, so quotes that
+ * must match what createOrder / createSwap will lock read this first.
+ */
+export async function readOraclePrice(cardKey: Hex): Promise<{ fairValueUsd: number; volatilityBps: number; confidence: number } | undefined> {
+  const c = tryChain();
+  if (!c) return undefined;
+  const p = await c.publicClient.readContract({ address: c.deployment.oracle, abi: cardPriceOracleAbi, functionName: "getPrice", args: [cardKey] });
+  if (p.updatedAt === 0n) return undefined;
+  return { fairValueUsd: fromUsd6(p.fairValueUsd), volatilityBps: p.volatilityBps, confidence: p.confidence };
+}
 const LEG = ["Pending", "Shipped", "Passed"] as const;
 
 export async function readOrder(id: Hex): Promise<OrderDto | undefined> {

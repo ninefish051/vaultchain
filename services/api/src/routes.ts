@@ -20,7 +20,7 @@ import {
 import { HspClient } from "@vaultchain/hsp";
 import { requireOpsAdmin, requireSigner, requireVaultAdmin } from "./auth";
 import { decrypt, encrypt } from "./crypto";
-import { readOrder, readSwap, tryChain } from "./chain";
+import { readOraclePrice, readOrder, readSwap, tryChain } from "./chain";
 import { lookupPsaCert } from "./psa";
 import type { ShippingTarget, Store } from "./store/types";
 
@@ -35,17 +35,27 @@ class HttpError extends Error {
 }
 const notFound = (what: string) => new HttpError(404, `${what} not found`);
 
+/**
+ * Where sellers ship slabs. Env files and secret stores often keep newlines as a literal "\n",
+ * so turn those back into line breaks. A value still holding template placeholders such as
+ * "<street>" is reported as not configured so the web app can warn instead of showing it.
+ */
+export function vaultShippingAddress(raw = process.env.VAULT_SHIPPING_ADDRESS): { address: string; configured: boolean } {
+  const address = (raw ?? "").replace(/\\r\\n|\\n|\\r/g, "\n").trim();
+  if (!address) return { address: "VaultChain Vault (demo address — set VAULT_SHIPPING_ADDRESS)", configured: false };
+  return { address, configured: !/<[^<>\n]+>/.test(address) };
+}
+
 export function registerRoutes(app: FastifyInstance, store: Store) {
   const hsp = new HspClient();
 
   app.get("/health", async () => ({ ok: true, mode: store.mode, chain: tryChain()?.chainId ?? null }));
 
   /** Public settings for the web app: where sellers ship cards for inspection. */
-  app.get("/config", async () => ({
-    chainId: tryChain()?.chainId ?? null,
-    vaultShippingAddress:
-      process.env.VAULT_SHIPPING_ADDRESS ?? "VaultChain Vault (demo address — set VAULT_SHIPPING_ADDRESS)",
-  }));
+  app.get("/config", async () => {
+    const v = vaultShippingAddress();
+    return { chainId: tryChain()?.chainId ?? null, vaultShippingAddress: v.address, vaultShippingConfigured: v.configured };
+  });
 
   // ------------------------------------------------------------------ catalogue & prices
 
@@ -143,13 +153,37 @@ export function registerRoutes(app: FastifyInstance, store: Store) {
       }
       verified = true;
     } else if (b.grader === "PSA" && process.env.PSA_API_TOKEN) {
-      // Escrow listings: the PSA certificate must exist and match the card's grade.
-      const cert = await lookupPsaCert(b.certNumber);
-      if (!cert) throw new HttpError(400, "PSA certificate not found");
-      if (cert.grade && Number(cert.grade) !== Number(card.grade)) {
-        throw new HttpError(400, `PSA certificate is grade ${cert.grade}, not ${card.grade}`);
+      // Escrow listings: check the certificate with PSA. The vault inspects every escrow slab anyway,
+      // so a PSA outage or a rejected token must not block selling: the listing goes up unverified.
+      let cert: Awaited<ReturnType<typeof lookupPsaCert>> | null;
+      try {
+        cert = await lookupPsaCert(b.certNumber);
+      } catch (e) {
+        req.log.warn({ err: e, certNumber: b.certNumber }, "PSA lookup failed; listing as unverified");
+        cert = null;
       }
-      verified = true;
+      if (cert === undefined) {
+        // PSA answered "no such certificate". Testnets set PSA_REQUIRE_CERT=false to allow test numbers.
+        if (process.env.PSA_REQUIRE_CERT !== "false") throw new HttpError(400, "PSA certificate not found");
+      } else if (cert) {
+        if (cert.grade && Number(cert.grade) !== Number(card.grade)) {
+          throw new HttpError(400, `PSA certificate is grade ${cert.grade}, not ${card.grade}`);
+        }
+        verified = true;
+      }
+    }
+
+    if (b.type === "escrow") {
+      // Record the slab's certificate now: the NFT minted when this sale (or a swap of it) completes
+      // carries only the slab id on-chain, and /assets reads cert number and grader from here.
+      await store.ensureSlab({
+        slabId,
+        cardKey: b.cardKey,
+        grader: b.grader,
+        certNumber: b.certNumber,
+        metadata: { source: "escrow-listing" },
+        metadataHash: slabMetadataHash(b.cardKey, b.certNumber),
+      });
     }
 
     return store.createListing({
@@ -218,9 +252,27 @@ export function registerRoutes(app: FastifyInstance, store: Store) {
 
   // ------------------------------------------------------------------ quotes (deposit / swap terms)
 
+  /**
+   * Fair value and volatility for a quote, preferring the on-chain oracle point: createOrder and
+   * createSwap size the deposit from it, so the quoted deposit matches what will be locked.
+   * Confidence comes from the API snapshot (the oracle value is only a fallback for it).
+   */
+  async function quotePrice(cardKey: Hex) {
+    const [snap, onChain] = await Promise.all([
+      store.priceSnapshot(cardKey),
+      readOraclePrice(cardKey).catch((): undefined => undefined),
+    ]);
+    if (!snap && !onChain) return undefined;
+    return {
+      fairValueUsd: onChain?.fairValueUsd ?? snap!.fairValueUsd,
+      volatilityBps: onChain?.volatilityBps ?? snap!.volatilityBps,
+      confidence: snap?.confidence ?? onChain!.confidence,
+    };
+  }
+
   app.post("/quote/order", async (req) => {
     const b = z.object({ cardKey: hex32, priceUsd: usd }).parse(req.body);
-    const price = await store.priceSnapshot(b.cardKey);
+    const price = await quotePrice(b.cardKey);
     if (!price) throw new HttpError(409, "No fair value for this card yet");
     const deviationPct = Math.round(((b.priceUsd - price.fairValueUsd) / price.fairValueUsd) * 10_000) / 100;
     const warnings: string[] = [];
@@ -240,7 +292,7 @@ export function registerRoutes(app: FastifyInstance, store: Store) {
 
   app.post("/quote/swap", async (req) => {
     const b = z.object({ cardKeyA: hex32, cardKeyB: hex32 }).parse(req.body);
-    const [a, bb] = await Promise.all([store.priceSnapshot(b.cardKeyA), store.priceSnapshot(b.cardKeyB)]);
+    const [a, bb] = await Promise.all([quotePrice(b.cardKeyA), quotePrice(b.cardKeyB)]);
     if (!a || !bb) throw new HttpError(409, "No fair value for one of the cards");
     return {
       fairValueA: a.fairValueUsd,
@@ -273,8 +325,34 @@ export function registerRoutes(app: FastifyInstance, store: Store) {
         counterparty: address,
         terms: z.record(z.string(), z.unknown()),
         proposerSig: z.string().regex(/^0x[0-9a-fA-F]+$/),
+        // Certificates of physical slabs in the terms. The signed terms carry only slab ids, so this
+        // is what lets /assets show the cert number of the NFT minted when the trade completes.
+        slabs: z
+          .array(z.object({ grader: z.enum(GRADERS), certNumber: z.string().min(3).max(20), cardKey: hex32 }))
+          .max(2)
+          .default([]),
       })
       .parse(req.body);
+    const termSlabIds = new Set(
+      [b.terms.slabId, (b.terms.a as { slabId?: unknown } | undefined)?.slabId, (b.terms.b as { slabId?: unknown } | undefined)?.slabId]
+        .filter((x): x is string => typeof x === "string")
+        .map((x) => x.toLowerCase()),
+    );
+    for (const s of b.slabs) {
+      const slabId = slabIdOf(s.grader, s.certNumber);
+      if (!termSlabIds.has(slabId.toLowerCase())) throw new HttpError(400, "Slab certificate does not match the signed terms");
+      const card = await store.getCard(s.cardKey);
+      if (!card) throw new HttpError(400, "Unknown card type");
+      if (card.grader !== s.grader) throw new HttpError(400, `This card type is graded by ${card.grader}`);
+      await store.ensureSlab({
+        slabId,
+        cardKey: s.cardKey,
+        grader: s.grader,
+        certNumber: s.certNumber,
+        metadata: { source: "proposal" },
+        metadataHash: slabMetadataHash(s.cardKey, s.certNumber),
+      });
+    }
     return store.createProposal({ kind: b.kind, proposer, counterparty: b.counterparty, terms: b.terms, proposerSig: b.proposerSig as Hex });
   });
 
@@ -503,8 +581,10 @@ export function registerRoutes(app: FastifyInstance, store: Store) {
   });
 
   app.get("/vault/queue", async () => {
-    const [orders, swaps] = await Promise.all([store.listOrders(), store.listSwaps()]);
+    const [orders, swaps, redemptions] = await Promise.all([store.listOrders(), store.listSwaps(), store.listAssetsByCustody("RedeemLocked")]);
     return {
+      // NFTs whose owner asked for the physical slab: hand it over (completeRedeem burns the NFT) or cancel.
+      redemptions,
       inspectOrders: orders.filter((o) => o.status === "Inspecting"),
       inspectSwaps: swaps.filter((s) => s.status === "Inspecting"),
       deliveries: [...orders.filter((o) => o.status === "AwaitingDelivery"), ...swaps.filter((s) => s.status === "AwaitingDelivery")],

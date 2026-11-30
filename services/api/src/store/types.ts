@@ -128,12 +128,16 @@ export interface Store {
   listSwaps(address?: Address): Promise<SwapDto[]>;
   getSwap(id: Hex): Promise<SwapDto | undefined>;
   listAssets(owner: Address): Promise<VaultAsset[]>;
+  /** Vault NFTs in one custody state, e.g. "RedeemLocked" for the vault's redemption queue. */
+  listAssetsByCustody(custody: VaultAsset["custody"]): Promise<VaultAsset[]>;
 
   slabInfo(slabId: Hex): Promise<{ cardKey: Hex; grader: string; certNumber: string } | undefined>;
   saveShipping(s: { target: ShippingTarget; targetId: string; wallet: Address; ciphertext: string }): Promise<void>;
   shipping(target: ShippingTarget, targetId: string): Promise<{ wallet: Address; ciphertext: string; createdAt: string }[]>;
 
   registerSlab(s: { slabId: Hex; cardKey: Hex; grader: string; certNumber: string; metadata: unknown; metadataHash: Hex }): Promise<void>;
+  /** Records a slab's certificate if it is not known yet; never overwrites a vault intake record. */
+  ensureSlab(s: { slabId: Hex; cardKey: Hex; grader: string; certNumber: string; metadata: unknown; metadataHash: Hex }): Promise<void>;
   recordHspPayment(p: { paymentRequestId: string; flowId: string; target: "order" | "swap"; targetId: Hex; payer: Address; amountUsd6: bigint }): Promise<void>;
   hspPayment(paymentRequestId: string): Promise<{ status: string; recordTx?: string; lastError?: string } | undefined>;
   setHspStatus(paymentRequestId: string, status: string): Promise<void>;

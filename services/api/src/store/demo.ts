@@ -146,7 +146,12 @@ export function createDemoStore(): Store {
         });
     },
 
+    async listAssetsByCustody() {
+      return []; // demo assets are always InVault
+    },
+
     async registerSlab() {},
+    async ensureSlab() {},
     async slabInfo(slabId) {
       const l = [...listings.values()].find((x) => x.slabId.toLowerCase() === slabId.toLowerCase());
       return l ? { cardKey: l.cardKey, grader: cardByKey.get(l.cardKey)!.grader, certNumber: l.certNumber } : undefined;
