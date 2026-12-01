@@ -16,6 +16,8 @@ import type { Collector, TrackedCard } from "./types";
  */
 const BASE = "https://www.pricecharting.com";
 const lastFetch = new Map<string, number>();
+/** After a 403 the site is refusing this network: stop asking until this time. */
+let blockedUntil = 0;
 
 const decode = (s: string) =>
   s
@@ -35,11 +37,17 @@ const slug = (s: string) => s.toLowerCase().replace(/&/g, "and").replace(/[^a-z0
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function get(url: string): Promise<{ url: string; html: string }> {
-  const r = await fetch(url, { headers: { "User-Agent": config.priceChartingWeb.userAgent, Accept: "text/html" }, redirect: "follow", signal: AbortSignal.timeout(30_000) });
-  if (!r.ok) throw new Error(`PriceCharting ${r.status} ${url}`);
-  const html = await r.text();
-  await sleep(config.priceChartingWeb.delayMs);
-  return { url: r.url, html };
+  try {
+    const r = await fetch(url, { headers: { "User-Agent": config.priceChartingWeb.userAgent, Accept: "text/html" }, redirect: "follow", signal: AbortSignal.timeout(30_000) });
+    if (r.status === 403 || r.status === 429) {
+      blockedUntil = Date.now() + config.priceChartingWeb.hours * 3_600_000;
+      throw new Error(`PriceCharting ${r.status}: refusing requests from this network; pausing for ${config.priceChartingWeb.hours} h`);
+    }
+    if (!r.ok) throw new Error(`PriceCharting ${r.status} ${url}`);
+    return { url: r.url, html: await r.text() };
+  } finally {
+    await sleep(config.priceChartingWeb.delayMs); // also after failures
+  }
 }
 
 const baseName = (card: TrackedCard) => card.name.replace(/\(.*?\)/g, "").trim();
@@ -138,6 +146,7 @@ export const priceChartingWeb: Collector & { onResolved?: (cardKey: string, url:
   name: "pricecharting-web",
   enabled: () => config.priceChartingWeb.enabled,
   async collect(card) {
+    if (Date.now() < blockedUntil) return [];
     const last = lastFetch.get(card.cardKey) ?? 0;
     if (Date.now() - last < config.priceChartingWeb.hours * 3_600_000) return [];
     lastFetch.set(card.cardKey, Date.now());
