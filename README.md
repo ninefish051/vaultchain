@@ -15,24 +15,22 @@ Built for the HSK Chain Horizon Hackathon (Seoul), Agent Payments & A2A Settleme
 
 [![Live site](https://img.shields.io/badge/live-vaultchain.asia-E8B84A?style=flat-square)](https://vaultchain.asia)
 [![Network](https://img.shields.io/badge/network-HSK%20testnet%20(133)-2f6feb?style=flat-square)](https://testnet-explorer.hsk.xyz)
-[![Demo video](https://img.shields.io/badge/demo-4%20min%20video-555?style=flat-square)](docs/media/vaultchain-demo.mp4)
+[![Demo video](https://img.shields.io/badge/demo-4%20min%20video-555?style=flat-square)](#demo)
 
 ![VaultChain on desktop and mobile: home page, market and card detail](docs/screenshots/2026-12/showcase.jpg)
 
 ## Demo
 
-[![Watch the 4-minute demo](docs/media/demo-thumbnail.jpg)](docs/media/vaultchain-demo.mp4)
+https://github.com/user-attachments/assets/bd2d1596-814a-4db7-a190-c9178639d33b
 
 A seller lists a slab they still hold. Buyer and seller sign an escrow order and lock deposits, the seller ships the card to the vault, the vault inspects it, the buyer pays, and the card is minted as an NFT in the buyer's vault. The video also shows instant buys, redemption, swaps and the mobile layout.
 
 ## Live (HSK testnet)
 
-| | |
-|---|---|
-| **Website** | [vaultchain.asia](https://vaultchain.asia) |
-| **API** | [api.vaultchain.asia](https://api.vaultchain.asia/health) |
-| **Network** | HSK testnet · chain id 133 · [RPC](https://testnet.hsk.xyz) · [Explorer](https://testnet-explorer.hsk.xyz) |
-| **Contracts** | Addresses in [`contracts/deployments/133.json`](contracts/deployments/133.json) |
+- **Website:** [vaultchain.asia](https://vaultchain.asia)
+- **API:** [api.vaultchain.asia](https://api.vaultchain.asia/health)
+- **Network:** HSK testnet, chain id 133 ([RPC](https://testnet.hsk.xyz), [explorer](https://testnet-explorer.hsk.xyz))
+- **Contracts:** addresses in [`contracts/deployments/133.json`](contracts/deployments/133.json)
 
 To try it, connect MetaMask on HSK testnet, get gas from the [HSK testnet faucet](https://faucet.hskchain.net/faucet), and mint test USDC from the banner on the site.
 
