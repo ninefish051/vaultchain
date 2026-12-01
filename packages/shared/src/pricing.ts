@@ -105,7 +105,8 @@ export function volatilityBps(samples: PriceSample[], now: Date): number {
 export function confidenceScore(used: PriceSample[], volBps: number): number {
   if (used.length === 0) return 0;
   const n = Math.min(1, used.length / 15);
-  const soldShare = used.filter((s) => s.kind === "sold").length / used.length;
+  // Third-party references and vault appraisals count half as much as completed sales.
+  const soldShare = used.reduce((t, s) => t + (s.kind === "sold" ? 1 : s.kind === "reference" ? 0.5 : 0), 0) / used.length;
   const disp = Math.max(0, 1 - volBps / 5000);
   return Math.round(100 * (0.45 * n + 0.35 * soldShare + 0.2 * disp));
 }

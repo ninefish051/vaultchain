@@ -64,3 +64,41 @@ describe("operations back office", () => {
     process.env.OPS_ADMINS = saved;
   });
 });
+
+describe("card catalogue", () => {
+  const newCard = {
+    set: "sv8pt5",
+    setName: "Prismatic Evolutions",
+    number: "161/131",
+    variant: "sir",
+    grader: "PSA",
+    grade: "10.0",
+    name: "Umbreon ex (SIR)",
+    imageUrl: "https://images.pokemontcg.io/sv8pt5/161_hires.png",
+    year: 2025,
+    referencePriceUsd: 1250,
+  };
+  const stranger = privateKeyToAccount("0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba");
+
+  it("lets vault operators add a card type with an opening price", async () => {
+    expect((await app.inject(await sign(stranger, "POST", "/admin/cards", newCard))).statusCode).toBe(403);
+    const r = await app.inject(await sign(vaultOnly, "POST", "/admin/cards", newCard));
+    expect(r.statusCode).toBe(200);
+    const { card, price } = r.json();
+    expect(card.canonical).toBe("pokemon|sv8pt5|161/131|EN|sir|PSA|10");
+    expect(price.fairValueUsd).toBe(1250);
+    const listed = (await app.inject("/cards?q=Umbreon ex")).json();
+    expect(listed.some((c: { cardKey: string }) => c.cardKey === card.cardKey)).toBe(true);
+    // same identity again is refused
+    expect((await app.inject(await sign(vaultOnly, "POST", "/admin/cards", newCard, Math.floor(Date.now() / 1000) - 3))).statusCode).toBe(409);
+  });
+
+  it("validates grades and edits display fields only", async () => {
+    expect((await app.inject(await sign(ops, "POST", "/admin/cards", { ...newCard, grade: "11" }))).statusCode).toBe(400);
+    const key = (await app.inject("/cards?q=Umbreon ex")).json()[0].cardKey;
+    const r = await app.inject(await sign(ops, "POST", `/admin/cards/${key}`, { name: "Umbreon ex SIR", setName: "Prismatic Evolutions", imageUrl: "" }, Math.floor(Date.now() / 1000) - 7));
+    expect(r.statusCode).toBe(200);
+    expect(r.json().card.name).toBe("Umbreon ex SIR");
+    expect(r.json().card.grade).toBe("10");
+  });
+});

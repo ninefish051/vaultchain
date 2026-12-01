@@ -1,6 +1,7 @@
 import { keccak256, toBytes } from "viem";
 import { aggregate } from "@vaultchain/shared";
-import { insertPricePoint, recentSamples, type Db } from "@vaultchain/db";
+import type { Db } from "./index";
+import { insertPricePoint, recentSamples } from "./repo";
 
 /**
  * Recomputes the fair value for one card from the last 90 days of samples and stores it with an

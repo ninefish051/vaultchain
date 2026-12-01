@@ -84,3 +84,11 @@ describe("demo data", () => {
     for (const c of DEMO_CARDS) expect(demoSnapshot(c.cardKey)?.fairValueUsd).toBeGreaterThan(0);
   });
 });
+
+describe("vault appraisal", () => {
+  it("a single fresh reference price clears the oracle's minimum confidence (30)", () => {
+    const r = aggregate([{ source: "vault-appraisal", kind: "reference", priceUsd: 1250, observedAt: new Date() }]);
+    expect(r.fairValueUsd).toBe(1250);
+    expect(r.confidence).toBeGreaterThanOrEqual(30);
+  });
+});

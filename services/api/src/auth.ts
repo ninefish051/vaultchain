@@ -92,3 +92,13 @@ export async function requireOpsAdmin(req: FastifyRequest): Promise<Address> {
   usedAdminSigs.set(sig, now + ADMIN_SIG_TTL * 2);
   return a;
 }
+
+/**
+ * Card catalogue edits: operations admins (with their stricter one-time signatures) or vault
+ * operators, who meet new card types first at intake.
+ */
+export async function requireCatalogueAdmin(req: FastifyRequest): Promise<Address> {
+  const claimed = String(req.headers["x-vc-address"] ?? "").toLowerCase();
+  if (claimed && opsAdmins().includes(claimed)) return requireOpsAdmin(req);
+  return requireVaultAdmin(req);
+}

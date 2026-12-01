@@ -59,3 +59,4 @@ export async function setState(db: Db, key: string, value: string) {
 }
 
 export * from "./repo";
+export * from "./aggregate";

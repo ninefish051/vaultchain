@@ -58,7 +58,7 @@ export function Modal({ open, title, children, footer, onClose, busy, width = "m
         aria-modal="true"
         aria-label={typeof title === "string" ? title : undefined}
         tabIndex={-1}
-        className={`relative w-full ${width} rounded-2xl border border-ink-500 bg-ink-800 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.9)] focus:outline-none`}
+        className={`relative flex max-h-[calc(100dvh-2rem)] w-full ${width} flex-col rounded-2xl border border-ink-500 bg-ink-800 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.9)] focus:outline-none`}
       >
         <div className="flex items-center justify-between border-b border-ink-600 px-5 py-4">
           <div className="font-semibold">{title}</div>
@@ -66,7 +66,7 @@ export function Modal({ open, title, children, footer, onClose, busy, width = "m
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="px-5 py-4">{children}</div>
+        <div className="min-h-0 overflow-y-auto px-5 py-4">{children}</div>
         {footer && <div className="flex justify-end gap-2 border-t border-ink-600 px-5 py-3.5">{footer}</div>}
       </div>
     </div>,

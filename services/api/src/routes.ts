@@ -2,6 +2,9 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { isAddress, type Address, type Hex } from "viem";
 import {
+  canonicalCardString,
+  cardKeyOf,
+  normalizeGrade,
   depositBpsFor,
   orderDepositUsd,
   slabIdOf,
@@ -18,7 +21,7 @@ import {
   TERMINAL_SWAP,
 } from "@vaultchain/shared";
 import { HspClient } from "@vaultchain/hsp";
-import { requireOpsAdmin, requireSigner, requireVaultAdmin } from "./auth";
+import { requireCatalogueAdmin, requireOpsAdmin, requireSigner, requireVaultAdmin } from "./auth";
 import { decrypt, encrypt } from "./crypto";
 import { readOraclePrice, readOrder, readSwap, tryChain } from "./chain";
 import { lookupPsaCert } from "./psa";
@@ -648,6 +651,75 @@ export function registerRoutes(app: FastifyInstance, store: Store) {
       payments,
       audit,
     };
+  });
+
+  // ------------------------------------------------------------------ card catalogue (ops admins and vault operators)
+
+  const cardDisplay = {
+    name: z.string().trim().min(1).max(120),
+    setName: z.string().trim().min(1).max(120),
+    imageUrl: z.union([z.literal(""), z.string().trim().url().max(500).refine((u) => u.startsWith("https://"), "image must be https")]).default(""),
+    year: z.coerce.number().int().min(1990).max(2100).optional(),
+    searchQuery: z.string().trim().max(200).optional(),
+    /** Opening price for a card no market source covers yet. Recorded as a vault appraisal sample. */
+    referencePriceUsd: usd.optional(),
+  };
+
+  /** Adds a card type. Its identity (set, number, language, variant, grader, grade) fixes the cardKey and cannot be edited later. */
+  app.post("/admin/cards", async (req) => {
+    const admin = await requireCatalogueAdmin(req);
+    const b = z
+      .object({
+        game: z.string().trim().min(1).max(30).default("pokemon"),
+        set: z.string().trim().min(1).max(40).regex(/^[^|]+$/, "no | allowed"),
+        number: z.string().trim().min(1).max(20).regex(/^[^|]+$/, "no | allowed"),
+        language: z.string().trim().min(2).max(5).default("EN"),
+        variant: z.string().trim().max(30).regex(/^[^|]*$/, "no | allowed").default(""),
+        grader: z.enum(GRADERS),
+        grade: z.string().trim().min(1).max(4),
+        ...cardDisplay,
+      })
+      .parse(req.body);
+    let grade: string;
+    try {
+      grade = normalizeGrade(b.grade);
+    } catch {
+      throw new HttpError(400, "Grade must be a number from 1 to 10");
+    }
+    const identity = { game: b.game, set: b.set, number: b.number, language: b.language, variant: b.variant, grader: b.grader, grade };
+    const cardKey = cardKeyOf(identity);
+    if (await store.getCard(cardKey)) throw new HttpError(409, "This card type is already in the catalogue");
+    const card = {
+      cardKey,
+      canonical: canonicalCardString(identity),
+      name: b.name,
+      setName: b.setName,
+      number: b.number,
+      language: b.language.toUpperCase(),
+      variant: b.variant.toLowerCase(),
+      grader: b.grader,
+      grade,
+      imageUrl: b.imageUrl,
+      year: b.year,
+    };
+    await store.saveCard(card, { searchQuery: b.searchQuery || undefined });
+    const price = b.referencePriceUsd ? await store.addReferencePrice(cardKey, b.referencePriceUsd, admin) : undefined;
+    await store.recordAdminAction({ admin, action: "add_card", target: cardKey, detail: { canonical: card.canonical, name: card.name, referencePriceUsd: b.referencePriceUsd }, ip: clientIp(req) });
+    return { card, price };
+  });
+
+  /** Edits a card type's display fields, price search query, or adds a new appraisal. */
+  app.post("/admin/cards/:cardKey", async (req) => {
+    const admin = await requireCatalogueAdmin(req);
+    const { cardKey } = z.object({ cardKey: hex32 }).parse(req.params);
+    const b = z.object(cardDisplay).parse(req.body);
+    const existing = await store.getCard(cardKey);
+    if (!existing) throw notFound("card");
+    const card = { ...existing, name: b.name, setName: b.setName, imageUrl: b.imageUrl, year: b.year ?? existing.year };
+    await store.saveCard(card, { searchQuery: b.searchQuery || undefined });
+    const price = b.referencePriceUsd ? await store.addReferencePrice(cardKey, b.referencePriceUsd, admin) : await store.priceSnapshot(cardKey);
+    await store.recordAdminAction({ admin, action: "edit_card", target: cardKey, detail: { name: card.name, referencePriceUsd: b.referencePriceUsd }, ip: clientIp(req) });
+    return { card, price };
   });
 
   /** Take a listing off the market (fraud, wrong card, policy). A reason is required and logged. */

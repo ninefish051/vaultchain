@@ -9,6 +9,7 @@ import {
   ArrowLeftRight,
   CreditCard,
   HandCoins,
+  Layers,
   LayoutDashboard,
   Lock,
   Menu,
@@ -38,7 +39,13 @@ const MENU: { group: string; items: Item[] }[] = [
       { href: "/admin/payments", label: "HSP payments", icon: CreditCard, locked: true },
     ],
   },
-  { group: "Vault", items: [{ href: "/admin/vault", label: "Vault operations", icon: Warehouse, locked: false }] },
+  {
+    group: "Vault",
+    items: [
+      { href: "/admin/vault", label: "Vault operations", icon: Warehouse, locked: false },
+      { href: "/admin/cards", label: "Card catalogue", icon: Layers, locked: false },
+    ],
+  },
   { group: "System", items: [{ href: "/admin/audit", label: "Audit log", icon: ScrollText, locked: true }] },
 ];
 const ITEMS = MENU.flatMap((g) => g.items);
@@ -188,7 +195,7 @@ function Content({ locked, children }: { locked: boolean; children: ReactNode })
         <button className="btn-gold mt-4" disabled={loading} onClick={load}>{loading ? "Waiting for signature…" : "Sign and unlock"}</button>
         {error && <div className="mt-3 text-sm text-down">{error}</div>}
         <p className="mt-4 text-xs text-neutral-500">
-          Vault operators: <Link href="/admin/vault" className="text-gold hover:underline">Vault operations</Link> does not need unlocking.
+          Vault operators: <Link href="/admin/vault" className="text-gold hover:underline">Vault operations</Link> and <Link href="/admin/cards" className="text-gold hover:underline">Card catalogue</Link> do not need unlocking.
         </p>
       </Card>
     );

@@ -26,7 +26,11 @@ import {
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 export const AGENT_URL = process.env.NEXT_PUBLIC_AGENT_URL ?? "http://localhost:4100";
 
-export type CardSummary = CardType & { price?: PriceSnapshot; listingCount: number; lowestAskUsd?: number };
+export type CardSummary = CardType & { price?: PriceSnapshot; listingCount: number; lowestAskUsd?: number; searchQuery?: string };
+/** Display fields of a card type; editable after creation. */
+export type AdminCardDisplay = { name: string; setName: string; imageUrl: string; year?: number; searchQuery?: string; referencePriceUsd?: number };
+/** A new card type. set/number/language/variant/grader/grade make up its cardKey and cannot change later. */
+export type AdminCardInput = AdminCardDisplay & { set: string; number: string; language: string; variant: string; grader: string; grade: string };
 export type ListingView = Listing & { card: CardType; price?: PriceSnapshot };
 export type CardDetail = { card: CardType; price?: PriceSnapshot; history: PricePointSeries[]; sales: SaleRecord[]; listings: ListingView[] };
 export interface Proposal {
@@ -246,6 +250,11 @@ export const api = {
   adminOverview: (a: Address, s: SignMessage) => signed<AdminOverview>("GET", "/admin/overview", undefined, a, s),
   adminRemoveListing: (id: string, reason: string, a: Address, s: SignMessage) =>
     signed<{ ok: true }>("POST", `/admin/listings/${encodeURIComponent(id)}/remove`, { reason }, a, s),
+  // card catalogue (OPS_ADMINS or VAULT_ADMINS)
+  adminAddCard: (body: AdminCardInput, a: Address, s: SignMessage) =>
+    signed<{ card: CardType; price?: PriceSnapshot }>("POST", "/admin/cards", body, a, s),
+  adminEditCard: (cardKey: Hex, body: AdminCardDisplay, a: Address, s: SignMessage) =>
+    signed<{ card: CardType; price?: PriceSnapshot }>("POST", `/admin/cards/${cardKey}`, body, a, s),
   registerSlab: (body: unknown, a: Address, s: SignMessage) => signed<{ slabId: Hex; tokenId: string; metadataHash: Hex }>("POST", "/vault/slabs", body, a, s),
 
   // HSP (agent payments)

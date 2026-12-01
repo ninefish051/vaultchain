@@ -1,12 +1,14 @@
-import type { Address } from "viem";
+import type { Address, Hex } from "viem";
 import {
   DEMO_CARDS,
   DEMO_LISTINGS,
   demoPriceHistory,
   demoSales,
   demoSnapshot,
+  type CardType,
   type Listing,
   type Offer,
+  type PriceSnapshot,
 } from "@vaultchain/shared";
 import { filterCards, newId } from "./common";
 import type { AdminAuditRow, AdminListing, CardSummary, ListingStatus, ListingView, Store, Proposal } from "./types";
@@ -23,19 +25,22 @@ export function createDemoStore(): Store {
   const proposals = new Map<string, Proposal>();
   const hsp = new Map<string, { status: string }>();
   const audit: AdminAuditRow[] = [];
-  const cardByKey = new Map(DEMO_CARDS.map((c) => [c.cardKey, c]));
+  const cardByKey = new Map<string, CardType>(DEMO_CARDS.map((c) => [c.cardKey, c]));
+  /** Appraisals for cards added at runtime (the demo price history only covers the seeded catalogue). */
+  const appraisals = new Map<string, PriceSnapshot>();
+  const priceOf = (k: Hex) => demoSnapshot(k) ?? appraisals.get(k);
   const eq = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 
-  const view = ({ status: _s, floorUsd: _f, ...l }: Row): ListingView => ({ ...l, card: cardByKey.get(l.cardKey)!, price: demoSnapshot(l.cardKey) });
+  const view = ({ status: _s, floorUsd: _f, ...l }: Row): ListingView => ({ ...l, card: cardByKey.get(l.cardKey)!, price: priceOf(l.cardKey) });
 
   const store: Store = {
     mode: "demo",
     async listCards(q) {
-      const cards: CardSummary[] = DEMO_CARDS.map((c) => {
+      const cards: CardSummary[] = [...cardByKey.values()].map((c) => {
         const active = [...listings.values()].filter((l) => l.cardKey === c.cardKey && l.status === "active");
         return {
           ...c,
-          price: demoSnapshot(c.cardKey),
+          price: priceOf(c.cardKey),
           listingCount: active.length,
           lowestAskUsd: active.length ? Math.min(...active.map((l) => l.priceUsd)) : undefined,
         };
@@ -46,7 +51,7 @@ export function createDemoStore(): Store {
       return cardByKey.get(cardKey);
     },
     async priceSnapshot(cardKey) {
-      return demoSnapshot(cardKey);
+      return priceOf(cardKey);
     },
     async priceHistory(cardKey, days) {
       return demoPriceHistory(cardKey).slice(-days);
@@ -186,6 +191,15 @@ export function createDemoStore(): Store {
     },
     async listHspPayments() {
       return [];
+    },
+    async saveCard(c) {
+      cardByKey.set(c.cardKey, { ...cardByKey.get(c.cardKey), ...c });
+    },
+    async addReferencePrice(cardKey, priceUsd) {
+      if (demoSnapshot(cardKey)) return demoSnapshot(cardKey);
+      const p: PriceSnapshot = { cardKey, fairValueUsd: priceUsd, volatilityBps: 1500, confidence: 35, sampleCount: 1, change24hPct: 0, change30dPct: 0, updatedAt: new Date().toISOString() };
+      appraisals.set(cardKey, p);
+      return p;
     },
     async recordAdminAction(a) {
       audit.unshift({ id: String(audit.length + 1), admin: a.admin, action: a.action, target: a.target, detail: a.detail ?? {}, ip: a.ip, createdAt: new Date().toISOString() });

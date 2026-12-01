@@ -1,6 +1,5 @@
 import { DEMO_CARDS } from "@vaultchain/shared";
-import { closeDb, getDb, insertSamples, listCards, migrate, upsertCard } from "@vaultchain/db";
-import { aggregateCard } from "./aggregate";
+import { aggregateCard, closeDb, getDb, insertSamples, listCards, migrate, upsertCard } from "@vaultchain/db";
 import { REAL_COLLECTORS, demo, type Collector } from "./collectors";
 import { config } from "./config";
 

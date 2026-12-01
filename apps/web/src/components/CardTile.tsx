@@ -9,7 +9,7 @@ export function CardImage({ src, alt, className = "" }: { src: string; alt: stri
   return (
     <div className={`relative overflow-hidden rounded-xl bg-gradient-to-b from-ink-700 to-ink-800 ${className}`}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={src} alt={alt} loading="lazy" className="h-full w-full object-contain p-2 drop-shadow-[0_8px_24px_rgba(0,0,0,0.6)] sm:p-3" />
+      <img src={src || "/logo.svg"} alt={alt} loading="lazy" className="h-full w-full object-contain p-2 drop-shadow-[0_8px_24px_rgba(0,0,0,0.6)] sm:p-3" />
     </div>
   );
 }

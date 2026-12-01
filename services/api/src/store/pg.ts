@@ -1,11 +1,14 @@
 import type { Address, Hex } from "viem";
 import {
+  aggregateCard,
   getCard,
+  insertSamples,
   listCards,
   priceHistory,
   recentSamples,
   snapshot,
   toSaleRecords,
+  upsertCard,
   type Db,
 } from "@vaultchain/db";
 import type { CardType, Listing, Offer, OrderDto, SwapDto, SwapOfferDto, VaultAsset } from "@vaultchain/shared";
@@ -152,6 +155,25 @@ export function createPgStore(db: Db): Store {
       return filterCards(out, q);
     },
     getCard: card,
+    async saveCard(c, opts) {
+      await upsertCard(db, c, opts);
+      cardCache.delete(c.cardKey);
+    },
+    async addReferencePrice(cardKey, priceUsd, admin) {
+      const now = new Date();
+      await insertSamples(db, cardKey, [
+        {
+          source: "vault-appraisal",
+          kind: "reference",
+          priceUsd,
+          externalId: `appraisal:${cardKey}:${now.toISOString()}`,
+          title: `Vault appraisal by ${admin}`,
+          observedAt: now,
+        },
+      ]);
+      await aggregateCard(db, cardKey, now);
+      return snapshot(db, cardKey);
+    },
     priceSnapshot: (k) => snapshot(db, k),
     priceHistory: (k, days) => priceHistory(db, k, days),
     async sales(k, limit) {
