@@ -13,7 +13,6 @@
   "dependencies": {
     "@vaultchain/db": "workspace:*",
     "@vaultchain/shared": "workspace:*",
-    "playwright": "1.65.0",
     "viem": "2.58.8"
   }
 }

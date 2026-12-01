@@ -25,10 +25,11 @@ type Form = {
   year: string;
   imageUrl: string;
   searchQuery: string;
+  priceChartingUrl: string;
   referencePriceUsd: string;
 };
 
-const EMPTY: Form = { name: "", setName: "", set: "", number: "", language: "EN", variant: "", grader: "PSA", grade: "10", year: "", imageUrl: "", searchQuery: "", referencePriceUsd: "" };
+const EMPTY: Form = { name: "", setName: "", set: "", number: "", language: "EN", variant: "", grader: "PSA", grade: "10", year: "", imageUrl: "", searchQuery: "", priceChartingUrl: "", referencePriceUsd: "" };
 const VARIANTS = ["", "holo", "1st", "shadowless", "reverse", "alt-art", "sir", "promo"];
 
 /** pokemontcg.io image for a set id and collector number, e.g. base1 + 4/102. */
@@ -79,6 +80,7 @@ export function CardCatalogue() {
       year: c.year ? String(c.year) : "",
       imageUrl: c.imageUrl,
       searchQuery: c.searchQuery ?? "",
+      priceChartingUrl: c.priceChartingUrl ?? "",
     });
     setErr(undefined);
     setEditing(c);
@@ -101,7 +103,8 @@ export function CardCatalogue() {
     !form.setName.trim() ||
     (isNew && (!form.set.trim() || !form.number.trim() || !canonical || !!duplicate)) ||
     (price !== undefined && !(price > 0)) ||
-    (!!form.imageUrl.trim() && !form.imageUrl.trim().startsWith("https://"));
+    (!!form.imageUrl.trim() && !form.imageUrl.trim().startsWith("https://")) ||
+    (!!form.priceChartingUrl.trim() && !/^https:\/\/www\.pricecharting\.com\/game\/[^\s?#]+$/.test(form.priceChartingUrl.trim()));
 
   async function save() {
     if (!address || !editing) return;
@@ -113,6 +116,7 @@ export function CardCatalogue() {
       imageUrl: form.imageUrl.trim(),
       year: form.year.trim() ? Number(form.year) : undefined,
       searchQuery: form.searchQuery.trim() || undefined,
+      priceChartingUrl: form.priceChartingUrl.trim() || undefined,
       referencePriceUsd: price,
     };
     try {
@@ -231,8 +235,9 @@ export function CardCatalogue() {
                 </button>
               )}
             </Field>
-            <Field label="Price search query (optional)" wide>
-              <input className="input" value={form.searchQuery} onChange={set("searchQuery")} placeholder="charizard base set 4/102 psa 10" />
+            <Field label="PriceCharting page (optional)" wide>
+              <input className="input" value={form.priceChartingUrl} onChange={set("priceChartingUrl")} placeholder="https://www.pricecharting.com/game/pokemon-base-set/charizard-4" />
+              <p className="mt-1 text-xs text-neutral-500">Where real sold prices come from. Found automatically from the set and number; set it only if the match is wrong or missing.</p>
             </Field>
             <Field label={isNew ? "Opening price, USD (optional)" : "New appraisal, USD (optional)"} wide>
               <input className="input" inputMode="decimal" value={form.referencePriceUsd} onChange={set("referencePriceUsd")} placeholder={editing && editing !== "new" && editing.price ? String(editing.price.fairValueUsd) : "1200"} />

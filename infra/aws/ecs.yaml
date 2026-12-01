@@ -360,7 +360,7 @@ Resources:
             - { Name: DB_HOST, Value: !Ref DbHost }
             - { Name: CHAIN_ID, Value: !Ref ChainId }
             - { Name: INDEXER_INTERVAL_MINUTES, Value: "60" }
-            - { Name: ENABLE_SCRAPERS, Value: "false" } # scraper images need Chromium; not built for ECS yet
+            - { Name: ENABLE_PRICECHARTING_WEB, Value: "true" } # plain HTTP, no browser needed
             - { Name: DEMO_FALLBACK, Value: "true" }
           Secrets:
             - { Name: APP_SECRETS_JSON, ValueFrom: !Ref AppSecretArn }

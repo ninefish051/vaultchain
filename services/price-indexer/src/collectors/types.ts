@@ -1,7 +1,7 @@
 import type { CardType } from "@vaultchain/shared";
 import type { NewSample } from "@vaultchain/db";
 
-export type TrackedCard = CardType & { searchQuery?: string };
+export type TrackedCard = CardType & { searchQuery?: string; priceChartingUrl?: string };
 
 export interface Collector {
   name: string;

@@ -26,9 +26,9 @@ import {
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 export const AGENT_URL = process.env.NEXT_PUBLIC_AGENT_URL ?? "http://localhost:4100";
 
-export type CardSummary = CardType & { price?: PriceSnapshot; listingCount: number; lowestAskUsd?: number; searchQuery?: string };
+export type CardSummary = CardType & { price?: PriceSnapshot; listingCount: number; lowestAskUsd?: number; searchQuery?: string; priceChartingUrl?: string };
 /** Display fields of a card type; editable after creation. */
-export type AdminCardDisplay = { name: string; setName: string; imageUrl: string; year?: number; searchQuery?: string; referencePriceUsd?: number };
+export type AdminCardDisplay = { name: string; setName: string; imageUrl: string; year?: number; searchQuery?: string; priceChartingUrl?: string; referencePriceUsd?: number };
 /** A new card type. set/number/language/variant/grader/grade make up its cardKey and cannot change later. */
 export type AdminCardInput = AdminCardDisplay & { set: string; number: string; language: string; variant: string; grader: string; grade: string };
 export type ListingView = Listing & { card: CardType; price?: PriceSnapshot };

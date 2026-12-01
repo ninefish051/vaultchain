@@ -9,6 +9,7 @@ import {
   snapshot,
   toSaleRecords,
   upsertCard,
+  withoutDemoIfReal,
   type Db,
 } from "@vaultchain/db";
 import type { CardType, Listing, Offer, OrderDto, SwapDto, SwapOfferDto, VaultAsset } from "@vaultchain/shared";
@@ -177,7 +178,7 @@ export function createPgStore(db: Db): Store {
     priceSnapshot: (k) => snapshot(db, k),
     priceHistory: (k, days) => priceHistory(db, k, days),
     async sales(k, limit) {
-      return toSaleRecords(await recentSamples(db, k, 90)).slice(0, limit);
+      return toSaleRecords(withoutDemoIfReal(await recentSamples(db, k, 90))).slice(0, limit);
     },
 
     async listListings(q) {

@@ -1,7 +1,7 @@
 import { keccak256, toBytes } from "viem";
 import { aggregate } from "@vaultchain/shared";
 import type { Db } from "./index";
-import { insertPricePoint, recentSamples } from "./repo";
+import { insertPricePoint, recentSamples, withoutDemoIfReal } from "./repo";
 
 /**
  * Recomputes the fair value for one card from the last 90 days of samples and stores it with an
@@ -9,7 +9,7 @@ import { insertPricePoint, recentSamples } from "./repo";
  * Anyone with DB access can recompute the same hash, which is also what goes on-chain.
  */
 export async function aggregateCard(db: Db, cardKey: string, now = new Date()) {
-  const rows = await recentSamples(db, cardKey, 90);
+  const rows = withoutDemoIfReal(await recentSamples(db, cardKey, 90));
   if (rows.length === 0) return undefined;
   const byId = new Map(rows.map((r) => [r, r.id]));
   const result = aggregate(rows, now);

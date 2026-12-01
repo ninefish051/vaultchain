@@ -1,6 +1,6 @@
 import { DEMO_CARDS } from "@vaultchain/shared";
-import { aggregateCard, closeDb, getDb, insertSamples, listCards, migrate, upsertCard } from "@vaultchain/db";
-import { REAL_COLLECTORS, demo, type Collector } from "./collectors";
+import { aggregateCard, closeDb, getDb, hasRealSamples, insertSamples, listCards, migrate, setPriceChartingUrl, upsertCard } from "@vaultchain/db";
+import { REAL_COLLECTORS, demo, priceChartingWeb, type Collector } from "./collectors";
 import { config } from "./config";
 
 const log = (...a: unknown[]) => console.log(new Date().toISOString(), "[price-indexer]", ...a);
@@ -13,13 +13,18 @@ async function runOnce() {
     for (const c of DEMO_CARDS) await upsertCard(db, c);
     cards = await listCards(db, { trackedOnly: true });
   }
+  priceChartingWeb.onResolved = async (cardKey, url) => {
+    await setPriceChartingUrl(db, cardKey, url);
+    log(`pricecharting product for ${cardKey}: ${url}`);
+  };
   const active = REAL_COLLECTORS.filter((c) => c.enabled());
   log(`collectors: ${active.map((c) => c.name).join(", ") || "(none configured)"}${config.demoFallback ? " + demo fallback" : ""}`);
 
   for (const card of cards) {
     let real = 0;
     for (const collector of active) real += await collectSafely(collector, card);
-    if (real === 0 && demo.enabled()) await collectSafely(demo, card);
+    // Demo data only stands in for cards that have never had a real sample.
+    if (real === 0 && demo.enabled() && !(await hasRealSamples(db, card.cardKey))) await collectSafely(demo, card);
     try {
       const r = await aggregateCard(db, card.cardKey);
       if (r) log(`${card.canonical}: $${r.fairValueUsd} vol ${r.volatilityBps}bps conf ${r.confidence} (${r.sampleCount} samples, ${r.rejected.length} outliers)`);

@@ -38,7 +38,7 @@ services:
   price-indexer:
     <<: *service
     profiles: [app]
-    build: { context: .., dockerfile: infra/docker/Dockerfile.service, args: { SERVICE: price-indexer, INSTALL_BROWSERS: "true" } }
+    build: { context: .., dockerfile: infra/docker/Dockerfile.service, args: { SERVICE: price-indexer } }
     user: root # Chromium sandbox
     depends_on: [api]
 

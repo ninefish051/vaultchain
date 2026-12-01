@@ -115,7 +115,7 @@ See [`.env.example`](.env.example) for contracts and [`infra/.env.example`](infr
 | `CHAIN_ID`, `RPC_URL` | services | 133 HSK testnet, 177 HSK mainnet |
 | `ORACLE_SIGNER_KEY` | oracle-publisher | holds `ORACLE_SIGNER_ROLE` |
 | `RELAYER_KEY` | keeper, publisher | holds `RELAYER_ROLE` on both escrows |
-| `EBAY_CLIENT_ID/SECRET`, `PRICECHARTING_TOKEN`, `ENABLE_SCRAPERS` | price-indexer | scrapers are off by default |
+| `ENABLE_PRICECHARTING_WEB`, `EBAY_CLIENT_ID/SECRET`, `PRICECHARTING_TOKEN` | price-indexer | PriceCharting product pages (sold listings) are on by default; the APIs need keys |
 | `PSA_API_TOKEN` | api | certificate verification; escrow listings are marked unverified without it |
 | `SHIPPING_ENC_KEY` | api | 32-byte key, encrypts shipping addresses (AES-256-GCM) |
 | `VAULT_SHIPPING_ADDRESS` | api | shown to sellers shipping slabs in for inspection |

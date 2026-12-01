@@ -8,9 +8,13 @@ export const config = {
     marketplace: process.env.EBAY_MARKETPLACE ?? "EBAY_US",
   },
   priceChartingToken: process.env.PRICECHARTING_TOKEN,
-  /** Browser scrapers (eBay sold pages, Carousell). Off by default: respect robots/ToS, low frequency. */
-  scrapers: bool(process.env.ENABLE_SCRAPERS),
-  scraperDelayMs: Number(process.env.SCRAPER_DELAY_MS ?? 8000),
+  /** PriceCharting product pages: completed sales per grade. Public pages allowed by robots.txt; low frequency. */
+  priceChartingWeb: {
+    enabled: bool(process.env.ENABLE_PRICECHARTING_WEB, true),
+    hours: Number(process.env.PRICECHARTING_WEB_HOURS ?? 12),
+    delayMs: Number(process.env.PRICECHARTING_WEB_DELAY_MS ?? 5000),
+    userAgent: process.env.PRICE_BOT_USER_AGENT ?? "VaultChainPriceBot/0.1 (+https://vaultchain.asia)",
+  },
   /** Seed synthetic samples for cards with no real data (demo / hackathon). */
   demoFallback: bool(process.env.DEMO_FALLBACK, true),
 };

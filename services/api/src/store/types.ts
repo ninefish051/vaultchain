@@ -144,7 +144,7 @@ export interface Store {
 
   // operations back office
   /** Adds a card type to the catalogue or updates its display fields (identity fields never change: they are the cardKey). */
-  saveCard(c: CardType, opts: { searchQuery?: string }): Promise<void>;
+  saveCard(c: CardType, opts: { searchQuery?: string; priceChartingUrl?: string }): Promise<void>;
   /** Records a vault appraisal as a "reference" price sample and recomputes the fair value right away. */
   addReferencePrice(cardKey: Hex, priceUsd: number, admin: Address): Promise<PriceSnapshot | undefined>;
   adminListings(limit: number): Promise<AdminListing[]>;

@@ -28,7 +28,14 @@ export const SOURCE_LABEL: Record<string, string> = {
   "ebay-sold": "eBay sold",
   "ebay-browse": "eBay ask",
   pricecharting: "PriceCharting",
+  "pricecharting:ebay": "eBay sold",
+  "pricecharting:goldin": "Goldin auction",
+  "pricecharting:value": "PriceCharting",
+  "vault-appraisal": "Vault appraisal",
   carousell: "Carousell",
   jihuanshe: "集换社",
 };
-export const sourceLabel = (s: string) => SOURCE_LABEL[s.replace(/^demo:/, "")] ?? s;
+export const sourceLabel = (s: string) => {
+  const k = s.replace(/^demo:/, "");
+  return SOURCE_LABEL[k] ?? (k.startsWith("pricecharting:") ? `${k.slice(14)} (PriceCharting)` : k);
+};

@@ -661,6 +661,8 @@ export function registerRoutes(app: FastifyInstance, store: Store) {
     imageUrl: z.union([z.literal(""), z.string().trim().url().max(500).refine((u) => u.startsWith("https://"), "image must be https")]).default(""),
     year: z.coerce.number().int().min(1990).max(2100).optional(),
     searchQuery: z.string().trim().max(200).optional(),
+    /** PriceCharting product page used for sold listings, when the automatic match is wrong. */
+    priceChartingUrl: z.union([z.literal(""), z.string().trim().regex(/^https:\/\/www\.pricecharting\.com\/game\/[^\s?#]+$/, "must be a https://www.pricecharting.com/game/… page")]).optional(),
     /** Opening price for a card no market source covers yet. Recorded as a vault appraisal sample. */
     referencePriceUsd: usd.optional(),
   };
@@ -702,7 +704,7 @@ export function registerRoutes(app: FastifyInstance, store: Store) {
       imageUrl: b.imageUrl,
       year: b.year,
     };
-    await store.saveCard(card, { searchQuery: b.searchQuery || undefined });
+    await store.saveCard(card, { searchQuery: b.searchQuery || undefined, priceChartingUrl: b.priceChartingUrl || undefined });
     const price = b.referencePriceUsd ? await store.addReferencePrice(cardKey, b.referencePriceUsd, admin) : undefined;
     await store.recordAdminAction({ admin, action: "add_card", target: cardKey, detail: { canonical: card.canonical, name: card.name, referencePriceUsd: b.referencePriceUsd }, ip: clientIp(req) });
     return { card, price };
@@ -716,7 +718,7 @@ export function registerRoutes(app: FastifyInstance, store: Store) {
     const existing = await store.getCard(cardKey);
     if (!existing) throw notFound("card");
     const card = { ...existing, name: b.name, setName: b.setName, imageUrl: b.imageUrl, year: b.year ?? existing.year };
-    await store.saveCard(card, { searchQuery: b.searchQuery || undefined });
+    await store.saveCard(card, { searchQuery: b.searchQuery || undefined, priceChartingUrl: b.priceChartingUrl || undefined });
     const price = b.referencePriceUsd ? await store.addReferencePrice(cardKey, b.referencePriceUsd, admin) : await store.priceSnapshot(cardKey);
     await store.recordAdminAction({ admin, action: "edit_card", target: cardKey, detail: { name: card.name, referencePriceUsd: b.referencePriceUsd }, ip: clientIp(req) });
     return { card, price };

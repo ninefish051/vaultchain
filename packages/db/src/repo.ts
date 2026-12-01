@@ -4,19 +4,38 @@ import type { Db } from "./index";
 
 const num = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
 
-export async function upsertCard(db: Db, c: CardType, opts: { searchQuery?: string } = {}) {
+export async function upsertCard(db: Db, c: CardType, opts: { searchQuery?: string; priceChartingUrl?: string } = {}) {
   await db.query(
-    `INSERT INTO cards (card_key, canonical, name, set_name, number, language, variant, grader, grade, image_url, year, search_query)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+    `INSERT INTO cards (card_key, canonical, name, set_name, number, language, variant, grader, grade, image_url, year, search_query, pricecharting_url)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
      ON CONFLICT (card_key) DO UPDATE SET name = EXCLUDED.name, set_name = EXCLUDED.set_name, image_url = EXCLUDED.image_url,
-       year = EXCLUDED.year, search_query = COALESCE(EXCLUDED.search_query, cards.search_query)`,
-    [c.cardKey, c.canonical, c.name, c.setName, c.number, c.language, c.variant, c.grader, c.grade, c.imageUrl, c.year ?? null, opts.searchQuery ?? null],
+       year = EXCLUDED.year, search_query = COALESCE(EXCLUDED.search_query, cards.search_query),
+       pricecharting_url = COALESCE(EXCLUDED.pricecharting_url, cards.pricecharting_url)`,
+    [c.cardKey, c.canonical, c.name, c.setName, c.number, c.language, c.variant, c.grader, c.grade, c.imageUrl, c.year ?? null, opts.searchQuery ?? null, opts.priceChartingUrl ?? null],
   );
 }
+
+/** Remembers the PriceCharting product page found for a card type. */
+export async function setPriceChartingUrl(db: Db, cardKey: string, url: string) {
+  await db.query("UPDATE cards SET pricecharting_url = $2 WHERE card_key = $1", [cardKey, url]);
+}
+
+/** True once any non-demo price sample exists for the card (demo data then stops being generated or used). */
+export async function hasRealSamples(db: Db, cardKey: string) {
+  const r = await db.query("SELECT 1 FROM price_samples WHERE card_key = $1 AND source NOT LIKE 'demo:%' LIMIT 1", [cardKey]);
+  return (r.rowCount ?? 0) > 0;
+}
+
+/** Demo samples are only a stand-in: drop them as soon as real ones exist. */
+export const withoutDemoIfReal = <T extends { source: string }>(rows: T[]): T[] => {
+  const real = rows.filter((r) => !r.source.startsWith("demo:"));
+  return real.length ? real : rows;
+};
 
 interface CardRow {
   card_key: Hex; canonical: string; name: string; set_name: string; number: string; language: string;
   variant: string; grader: CardType["grader"]; grade: string; image_url: string; year: number | null; search_query: string | null;
+  pricecharting_url?: string | null;
 }
 
 export const rowToCard = (r: CardRow): CardType => ({
@@ -26,7 +45,7 @@ export const rowToCard = (r: CardRow): CardType => ({
 
 export async function listCards(db: Db, opts: { trackedOnly?: boolean } = {}) {
   const r = await db.query<CardRow>(`SELECT * FROM cards ${opts.trackedOnly ? "WHERE tracked" : ""} ORDER BY name, grader, grade DESC`);
-  return r.rows.map((row) => ({ ...rowToCard(row), searchQuery: row.search_query ?? undefined }));
+  return r.rows.map((row) => ({ ...rowToCard(row), searchQuery: row.search_query ?? undefined, priceChartingUrl: row.pricecharting_url ?? undefined }));
 }
 
 export async function getCard(db: Db, cardKey: string) {
