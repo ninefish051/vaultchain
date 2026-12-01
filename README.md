@@ -13,21 +13,28 @@ Platforms that allow no-questions-asked refunds let buyers back out when prices 
 
 Built for the HSK Chain Horizon Hackathon (Seoul), Agent Payments & A2A Settlement track. Technical plan (in Chinese): [Markdown](docs/技术方案.md), [PDF](docs/VaultChain技术方案.pdf).
 
+[![Live site](https://img.shields.io/badge/live-vaultchain.asia-E8B84A?style=flat-square)](https://vaultchain.asia)
+[![Network](https://img.shields.io/badge/network-HSK%20testnet%20(133)-2f6feb?style=flat-square)](https://testnet-explorer.hsk.xyz)
+[![Demo video](https://img.shields.io/badge/demo-4%20min%20video-555?style=flat-square)](docs/media/vaultchain-demo.mp4)
+
 ![VaultChain on desktop and mobile: home page, market and card detail](docs/screenshots/2026-12/showcase.jpg)
+
+## Demo
+
+[![Watch the 4-minute demo](docs/media/demo-thumbnail.jpg)](docs/media/vaultchain-demo.mp4)
+
+A seller lists a slab they still hold. Buyer and seller sign an escrow order and lock deposits, the seller ships the card to the vault, the vault inspects it, the buyer pays, and the card is minted as an NFT in the buyer's vault. The video also shows instant buys, redemption, swaps and the mobile layout.
 
 ## Live (HSK testnet)
 
-| What | Where |
+| | |
 |---|---|
-| Marketplace | https://vaultchain.asia (also https://www.vaultchain.asia) |
-| API | https://api.vaultchain.asia (`/health`) |
-| Agent | https://agent.vaultchain.asia (`/health`; the buyer agent is not enabled yet) |
-| Worker fallback URL | https://vaultchain-web.lfqiang2019.workers.dev |
-| Chain | HSK testnet, chain id 133, RPC https://testnet.hsk.xyz, explorer https://testnet-explorer.hsk.xyz |
-| Contracts | [`contracts/deployments/133.json`](contracts/deployments/133.json) |
-| Outbound IP (HSP allow-list) | `15.135.35.172` (NAT gateway) |
+| **Website** | [vaultchain.asia](https://vaultchain.asia) |
+| **API** | [api.vaultchain.asia](https://api.vaultchain.asia/health) |
+| **Network** | HSK testnet · chain id 133 · [RPC](https://testnet.hsk.xyz) · [Explorer](https://testnet-explorer.hsk.xyz) |
+| **Contracts** | Addresses in [`contracts/deployments/133.json`](contracts/deployments/133.json) |
 
-Test USDC can be minted from the banner on the site (testnet only). Gas comes from the [HSK testnet faucet](https://faucet.hskchain.net/faucet).
+To try it, connect MetaMask on HSK testnet, get gas from the [HSK testnet faucet](https://faucet.hskchain.net/faucet), and mint test USDC from the banner on the site.
 
 ## Repository
 
@@ -44,7 +51,7 @@ contracts/                 Foundry · Solidity 0.8.28 · OpenZeppelin 5.4
 apps/web/                  Next.js 15 marketplace + vault back office (wagmi, RainbowKit, Tailwind)
 services/
   api/                     Fastify API: catalogue, listings, offers, proposals, quotes, HSP checkout, chain indexer
-  price-indexer/           collectors (eBay Browse API, eBay sold scraper, PriceCharting, Carousell) → aggregate
+  price-indexer/           collectors (PriceCharting pages, eBay Browse API, PriceCharting API) → aggregate
   oracle-publisher/        signs PricePoints (EIP-712) and submits them on-chain
   keeper/                  records HSP payments on-chain; settles expired deadlines
   agent/                   Claude buyer agent (tool use) + rule-based seller agent
@@ -53,8 +60,8 @@ packages/
   db/                      Postgres schema, migrations, repository
   chain/                   viem clients for services
   hsp/                     HSP Agentic Payment MCP client
-infra/                     Dockerfiles, docker-compose, Caddy, AWS (EC2 + Elastic IP, RDS, Secrets Manager), Cloudflare notes
-docs/                      technical plan
+infra/                     Dockerfiles, docker-compose, AWS CloudFormation (ECS Fargate, RDS, Secrets Manager), Cloudflare notes
+docs/                      technical plan, architecture, runbook, test reports, demo video
 ```
 
 ## Quick start (no infrastructure)
@@ -147,6 +154,8 @@ AWS_PROFILE=vaultchain pnpm --filter @vaultchain/api e2e:testnet  # 15 on-chain 
 
 ## Status
 
-- Contracts: complete with tests; not yet deployed to HSK testnet or mainnet.
-- HSP: client and checkout/keeper flow are implemented against the published guide. Argument names must be checked against the live tool schemas (`pnpm --filter @vaultchain/hsp tools`) from the allow-listed server.
-- Price collectors: eBay Browse and PriceCharting need API keys. The eBay sold and Carousell scrapers depend on page markup and need verification before they are enabled.
+- Contracts: deployed and running on HSK testnet (chain 133); not yet on mainnet.
+- Marketplace: escrow sales, instant vault sales, card swaps, redemption and the vault back office are live on testnet.
+- Prices: the PriceCharting page collector works but PriceCharting blocks requests from AWS, so testnet prices come from the demo catalogue and vault appraisals until an API key is added. The eBay Browse and PriceCharting APIs need keys.
+- HSP: client and checkout/keeper flow are implemented against the published guide; argument names must be checked against the live tool schemas (`pnpm --filter @vaultchain/hsp tools`) from the allow-listed server.
+- Buyer agent: implemented, not yet enabled in production.
