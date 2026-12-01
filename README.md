@@ -15,15 +15,26 @@ Built for the HSK Chain Horizon Hackathon (Seoul), Agent Payments & A2A Settleme
 
 [![Live site](https://img.shields.io/badge/live-vaultchain.asia-E8B84A?style=flat-square)](https://vaultchain.asia)
 [![Network](https://img.shields.io/badge/network-HSK%20testnet%20(133)-2f6feb?style=flat-square)](https://testnet-explorer.hsk.xyz)
-[![Demo video](https://img.shields.io/badge/demo-4%20min%20video-555?style=flat-square)](#demo)
+[![Demo video](https://img.shields.io/badge/demo-5%20min%20video-555?style=flat-square)](#demo)
 
 ![VaultChain on desktop and mobile: home page, market and card detail](docs/screenshots/2026-12/showcase.jpg)
 
 ## Demo
 
-https://github.com/user-attachments/assets/bd2d1596-814a-4db7-a190-c9178639d33b
+https://github.com/user-attachments/assets/0fa3ed1e-b4ea-40dc-8bf4-481a313b50e4
 
-A seller lists a slab they still hold. Buyer and seller sign an escrow order and lock deposits, the seller ships the card to the vault, the vault inspects it, the buyer pays, and the card is minted as an NFT in the buyer's vault. The video also shows instant buys, redemption, swaps and the mobile layout.
+A seller lists a slab they still hold. Buyer and seller sign an escrow order and lock deposits, the seller ships the card to the vault, the vault inspects it, the buyer pays, and the card is minted as an NFT in the buyer's vault. The video also shows instant buys, redemption and card swaps.
+
+## Architecture
+
+![VaultChain cloud architecture panorama](docs/images/architecture-panorama.webp)
+
+The panorama shows the first deployment (one EC2 host with Docker Compose and Caddy). Production now runs the same services on ECS Fargate:
+
+- **Frontend:** Next.js on Cloudflare Workers (OpenNext). DNS on Cloudflare: `vaultchain.asia` and `www` are Worker custom domains; `api` and `agent` are CNAMEs (DNS only) to the AWS load balancer.
+- **Services:** five ARM64 containers on **ECS Fargate** in private subnets behind an Application Load Balancer (ACM certificate), with a NAT gateway as the single fixed outbound IP. RDS PostgreSQL 16, Secrets Manager, CloudWatch Logs. Infrastructure as code: [`infra/aws/vaultchain.yaml`](infra/aws/vaultchain.yaml) (network, database, secrets, CI role) and [`infra/aws/ecs.yaml`](infra/aws/ecs.yaml) (load balancer, NAT, ECS, CodeDeploy).
+- **Releases:** GitHub Actions runs the contract and TypeScript tests on every push; on `main` it builds the images, pushes them to ECR and deploys. `api` ships as a **canary** through CodeDeploy (10% of traffic for 5 minutes, automatic rollback on 5xx or unhealthy targets); the other services roll over, and the workers never run two copies at once. AWS access uses GitHub OIDC, no stored keys.
+- **Full picture** (in Chinese): [system architecture](docs/系统架构.md) (diagrams of the system, contracts, flows, operations and CI/CD), [deployment and operations runbook](docs/部署与运维手册.md), [development task list](docs/开发任务清单.md) (open work).
 
 ## Live (HSK testnet)
 
@@ -131,17 +142,6 @@ See [`.env.example`](.env.example) for contracts and [`infra/.env.example`](infr
 | `ANTHROPIC_API_KEY`, `AGENT_MODEL` | agent | default `claude-haiku-5-5` (cheapest; set `claude-sonnet-5-5` for stronger negotiation) |
 | `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_AGENT_URL`, `NEXT_PUBLIC_CHAIN_ID`, `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` | web | build-time, set where the Cloudflare build runs |
 | `CORS_ORIGINS` | api, agent | comma-separated frontend origins (Cloudflare domain and `workers.dev` URL) |
-
-## Architecture
-
-![VaultChain cloud architecture panorama](docs/images/architecture-panorama.webp)
-
-The panorama shows the first deployment (one EC2 host with Docker Compose and Caddy). Production now runs the same services on ECS Fargate:
-
-- **Frontend:** Next.js on Cloudflare Workers (OpenNext). DNS on Cloudflare: `vaultchain.asia` and `www` are Worker custom domains; `api` and `agent` are CNAMEs (DNS only) to the AWS load balancer.
-- **Services:** five ARM64 containers on **ECS Fargate** in private subnets behind an Application Load Balancer (ACM certificate), with a NAT gateway as the single fixed outbound IP. RDS PostgreSQL 16, Secrets Manager, CloudWatch Logs. Infrastructure as code: [`infra/aws/vaultchain.yaml`](infra/aws/vaultchain.yaml) (network, database, secrets, CI role) and [`infra/aws/ecs.yaml`](infra/aws/ecs.yaml) (load balancer, NAT, ECS, CodeDeploy).
-- **Releases:** GitHub Actions runs the contract and TypeScript tests on every push; on `main` it builds the images, pushes them to ECR and deploys. `api` ships as a **canary** through CodeDeploy (10% of traffic for 5 minutes, automatic rollback on 5xx or unhealthy targets); the other services roll over, and the workers never run two copies at once. AWS access uses GitHub OIDC, no stored keys.
-- **Full picture** (in Chinese): [system architecture](docs/系统架构.md) (diagrams of the system, contracts, flows, operations and CI/CD), [deployment and operations runbook](docs/部署与运维手册.md), [development task list](docs/开发任务清单.md) (open work).
 
 ## Regression checks
 
