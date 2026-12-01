@@ -129,34 +129,14 @@ See [`.env.example`](.env.example) for contracts and [`infra/.env.example`](infr
 
 ## Architecture
 
-```mermaid
-flowchart LR
-  U[Browser + wallet] -->|pages| W[Cloudflare Worker<br/>vaultchain.asia]
-  U -->|sign / send tx| C[HSK testnet contracts]
-  U -->|api. / agent.| ALB[AWS ALB · TLS]
-  subgraph AWS[AWS ap-southeast-2]
-    ALB --> API[api · Fastify + chain indexer]
-    ALB --> AG[agent]
-    PI[price-indexer] --> DB
-    OP[oracle-publisher] --> DB
-    KP[keeper]
-    API --> DB[(RDS PostgreSQL 16)]
-    API & AG & PI & OP & KP -.->|egress| NAT[NAT · 15.135.35.172]
-  end
-  OP -->|EIP-712 prices| C
-  KP -->|record HSP payments, settle deadlines| C
-  API -->|index events| C
-  NAT --> EXT[HSP MCP · price sources · PSA · Anthropic]
-```
+![VaultChain cloud architecture panorama](docs/images/architecture-panorama.webp)
+
+The panorama shows the first deployment (one EC2 host with Docker Compose and Caddy). Production now runs the same services on ECS Fargate:
 
 - **Frontend:** Next.js on Cloudflare Workers (OpenNext). DNS on Cloudflare: `vaultchain.asia` and `www` are Worker custom domains; `api` and `agent` are CNAMEs (DNS only) to the AWS load balancer.
 - **Services:** five ARM64 containers on **ECS Fargate** in private subnets behind an Application Load Balancer (ACM certificate), with a NAT gateway as the single fixed outbound IP. RDS PostgreSQL 16, Secrets Manager, CloudWatch Logs. Infrastructure as code: [`infra/aws/vaultchain.yaml`](infra/aws/vaultchain.yaml) (network, database, secrets, CI role) and [`infra/aws/ecs.yaml`](infra/aws/ecs.yaml) (load balancer, NAT, ECS, CodeDeploy).
 - **Releases:** GitHub Actions runs the contract and TypeScript tests on every push; on `main` it builds the images, pushes them to ECR and deploys. `api` ships as a **canary** through CodeDeploy (10% of traffic for 5 minutes, automatic rollback on 5xx or unhealthy targets); the other services roll over, and the workers never run two copies at once. AWS access uses GitHub OIDC, no stored keys.
 - **Full picture** (in Chinese): [system architecture](docs/系统架构.md) (diagrams of the system, contracts, flows, operations and CI/CD), [deployment and operations runbook](docs/部署与运维手册.md), [development task list](docs/开发任务清单.md) (open work).
-
-Panorama of the first version (single EC2 host with Docker Compose and Caddy, since replaced by the ECS setup above):
-
-![VaultChain cloud architecture panorama, v1](docs/images/architecture-panorama.webp)
 
 ## Regression checks
 
