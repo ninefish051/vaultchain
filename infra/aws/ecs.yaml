@@ -303,7 +303,7 @@ Resources:
             - { Name: DB_HOST, Value: !Ref DbHost }
             - { Name: HSP_MCP_URL, Value: https://mcp-qa.hashkeymerchant.com/ }
             - { Name: HSP_MERCHANT_NAME, Value: VaultChain }
-            - { Name: VAULT_SHIPPING_ADDRESS, Value: "VaultChain Vault\\nAttn: Intake\\n<street>\\n<city> <postal code>\\nSingapore" }
+            - { Name: VAULT_SHIPPING_ADDRESS, Value: "VaultChain Demo Vault\\nAttn: Intake\\n1 Example Road\\nSingapore 000000" }
           Secrets:
             - { Name: APP_SECRETS_JSON, ValueFrom: !Ref AppSecretArn }
             - { Name: DB_SECRET_JSON, ValueFrom: !Ref DbSecretArn }
