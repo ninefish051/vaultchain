@@ -27,9 +27,9 @@ A seller lists a slab they still hold. Buyer and seller sign an escrow order and
 
 ## Architecture
 
-![VaultChain cloud architecture panorama](docs/images/architecture-panorama.webp)
+![VaultChain cloud architecture, reference design](docs/images/architecture-reference.webp)
 
-The panorama shows the first deployment (one EC2 host with Docker Compose and Caddy). Production now runs the same services on ECS Fargate:
+The diagram is a reference design (API Gateway and Lambda). Production today runs the same services on ECS Fargate:
 
 - **Frontend:** Next.js on Cloudflare Workers (OpenNext). DNS on Cloudflare: `vaultchain.asia` and `www` are Worker custom domains; `api` and `agent` are CNAMEs (DNS only) to the AWS load balancer.
 - **Services:** five ARM64 containers on **ECS Fargate** in private subnets behind an Application Load Balancer (ACM certificate), with a NAT gateway as the single fixed outbound IP. RDS PostgreSQL 16, Secrets Manager, CloudWatch Logs. Infrastructure as code: [`infra/aws/vaultchain.yaml`](infra/aws/vaultchain.yaml) (network, database, secrets, CI role) and [`infra/aws/ecs.yaml`](infra/aws/ecs.yaml) (load balancer, NAT, ECS, CodeDeploy).
