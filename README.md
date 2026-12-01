@@ -8,10 +8,10 @@ Platforms that allow no-questions-asked refunds let buyers back out when prices 
 - **Vault inspection.** Cards ship to a partner vault. The cert is checked against PSA and the inspection result is signed on-chain.
 - **Vault NFTs.** Cards that stay in the vault become ERC-721 tokens that can be resold instantly, swapped, or redeemed for the physical slab.
 - **Card-for-card swaps.** PSA 10 for PSA 10, with a USDC top-up for the value difference. Atomic when both cards are vaulted; escrowed with deposits when either card is physical.
-- **Multi-source fair prices.** eBay (sold and asks), PriceCharting, Carousell and 集换社 are normalized, outlier-filtered and aggregated into a time-weighted median. The result is EIP-712 signed and pushed to an on-chain oracle.
+- **Multi-source fair prices.** Completed graded sales (eBay and Goldin, collected from PriceCharting), PriceCharting graded values and vault appraisals are normalized, outlier-filtered and aggregated into a time-weighted median. The result is EIP-712 signed and pushed to an on-chain oracle.
 - **Agent payments.** A Claude buyer agent searches, compares, negotiates with seller agents (A2A) and drafts orders. Deposits and payments can be settled through **HSP** (HashKey Settlement Platform) straight into the escrow contract.
 
-Built for the HSK Chain Horizon Hackathon (Seoul), Agent Payments & A2A Settlement track. Technical plan: [docs/技术方案.md](docs/技术方案.md) ([PDF](docs/VaultChain技术方案.pdf)).
+Built for the HSK Chain Horizon Hackathon (Seoul), Agent Payments & A2A Settlement track. Technical plan (in Chinese): [Markdown](docs/技术方案.md), [PDF](docs/VaultChain技术方案.pdf).
 
 ![VaultChain on desktop and mobile: home page, market and card detail](docs/screenshots/2026-12/showcase.jpg)
 
@@ -152,11 +152,7 @@ flowchart LR
 - **Frontend:** Next.js on Cloudflare Workers (OpenNext). DNS on Cloudflare: `vaultchain.asia` and `www` are Worker custom domains; `api` and `agent` are CNAMEs (DNS only) to the AWS load balancer.
 - **Services:** five ARM64 containers on **ECS Fargate** in private subnets behind an Application Load Balancer (ACM certificate), with a NAT gateway as the single fixed outbound IP. RDS PostgreSQL 16, Secrets Manager, CloudWatch Logs. Infrastructure as code: [`infra/aws/vaultchain.yaml`](infra/aws/vaultchain.yaml) (network, database, secrets, CI role) and [`infra/aws/ecs.yaml`](infra/aws/ecs.yaml) (load balancer, NAT, ECS, CodeDeploy).
 - **Releases:** GitHub Actions runs the contract and TypeScript tests on every push; on `main` it builds the images, pushes them to ECR and deploys. `api` ships as a **canary** through CodeDeploy (10% of traffic for 5 minutes, automatic rollback on 5xx or unhealthy targets); the other services roll over, and the workers never run two copies at once. AWS access uses GitHub OIDC, no stored keys.
-- **Full picture:** [docs/系统架构.md](docs/系统架构.md) (diagrams of the system, contracts, flows, operations and CI/CD), [docs/部署与运维手册.md](docs/部署与运维手册.md) (runbook), [docs/开发任务清单.md](docs/开发任务清单.md) (open work).
-
-Panorama of the first version (single EC2 host with Docker Compose and Caddy, since replaced by the ECS setup above):
-
-![VaultChain cloud architecture panorama, v1](docs/images/architecture-panorama.png)
+- **Full picture** (in Chinese): [system architecture](docs/系统架构.md) (diagrams of the system, contracts, flows, operations and CI/CD), [deployment and operations runbook](docs/部署与运维手册.md), [development task list](docs/开发任务清单.md) (open work).
 
 ## Regression checks
 
