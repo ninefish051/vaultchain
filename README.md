@@ -154,6 +154,10 @@ flowchart LR
 - **Releases:** GitHub Actions runs the contract and TypeScript tests on every push; on `main` it builds the images, pushes them to ECR and deploys. `api` ships as a **canary** through CodeDeploy (10% of traffic for 5 minutes, automatic rollback on 5xx or unhealthy targets); the other services roll over, and the workers never run two copies at once. AWS access uses GitHub OIDC, no stored keys.
 - **Full picture** (in Chinese): [system architecture](docs/系统架构.md) (diagrams of the system, contracts, flows, operations and CI/CD), [deployment and operations runbook](docs/部署与运维手册.md), [development task list](docs/开发任务清单.md) (open work).
 
+Panorama of the first version (single EC2 host with Docker Compose and Caddy, since replaced by the ECS setup above):
+
+![VaultChain cloud architecture panorama, v1](docs/images/architecture-panorama.webp)
+
 ## Regression checks
 
 ```bash
