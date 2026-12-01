@@ -13,6 +13,8 @@ Platforms that allow no-questions-asked refunds let buyers back out when prices 
 
 Built for the HSK Chain Horizon Hackathon (Seoul), Agent Payments & A2A Settlement track. Technical plan: [docs/技术方案.md](docs/技术方案.md) ([PDF](docs/VaultChain技术方案.pdf)).
 
+![VaultChain on desktop and mobile: home page, market and card detail](docs/screenshots/2026-12/showcase.jpg)
+
 ## Live (HSK testnet)
 
 | What | Where |
