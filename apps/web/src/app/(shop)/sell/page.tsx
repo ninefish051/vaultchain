@@ -32,6 +32,8 @@ function Sell() {
   const [floor, setFloor] = useState(0);
   const [imageUrl, setImageUrl] = useState("");
   const [msg, setMsg] = useState<{ tone: "ok" | "err"; text: string }>();
+  /** True while a listing is being signed or sent, so a second click cannot list the slab twice. */
+  const [busy, setBusy] = useState(false);
 
   const cards = useQuery({ queryKey: ["cards", "all"], queryFn: () => api.cards() });
   const assets = useQuery({ queryKey: ["assets", address], queryFn: () => api.assets(address!), enabled: !!address });
@@ -57,8 +59,9 @@ function Sell() {
   }
 
   async function submit() {
-    if (!address) return;
+    if (!address || busy) return;
     setMsg(undefined);
+    setBusy(true);
     try {
       if (mode === "vault") {
         if (!deployment || !asset) return;
@@ -95,6 +98,8 @@ function Sell() {
       }
     } catch (e) {
       setMsg({ tone: "err", text: errorMessage(e) });
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -196,10 +201,10 @@ function Sell() {
 
         <button
           className="btn-gold"
-          disabled={!isConnected || !price || (mode === "vault" ? !asset || !deployment : !cardKey || cert.length < 6)}
+          disabled={busy || !isConnected || !price || (mode === "vault" ? !asset || !deployment : !cardKey || cert.length < 6)}
           onClick={submit}
         >
-          List for {usd(price || undefined)}
+          {busy ? "Waiting for your wallet…" : `List for ${usd(price || undefined)}`}
         </button>
         <TxStatus state={tx.state} />
         {msg && <div className={`text-sm ${msg.tone === "ok" ? "text-up" : "text-down"}`}>{msg.text}</div>}

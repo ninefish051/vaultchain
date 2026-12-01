@@ -126,7 +126,7 @@ export default function ListingPage({ params }: { params: Promise<{ id: string }
                   <FairChip price={l.priceUsd} fair={l.price?.fairValueUsd} />
                   <span className="inline-flex items-center gap-1 text-xs text-neutral-400">
                     Fair {usd(l.price?.fairValueUsd)}
-                    <InfoTip>Time-weighted median of recent sales (eBay, PriceCharting, Carousell), signed and published on-chain.</InfoTip>
+                    <InfoTip>Time-weighted median of recent graded sales (eBay and Goldin, via PriceCharting) and vault appraisals, signed and published on-chain.</InfoTip>
                   </span>
                 </div>
               </div>

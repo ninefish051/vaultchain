@@ -189,6 +189,10 @@ export function registerRoutes(app: FastifyInstance, store: Store) {
       });
     }
 
+    // Same seller listing the same slab again (a double click, or a new price): the new listing
+    // replaces the open one instead of leaving two listings for one physical slab.
+    if (open && open.id !== `vault-${BigInt(slabId)}`) await store.cancelListing(open.id);
+
     return store.createListing({
       verified,
       floorUsd: b.floorUsd,
@@ -588,7 +592,15 @@ export function registerRoutes(app: FastifyInstance, store: Store) {
     return {
       // NFTs whose owner asked for the physical slab: hand it over (completeRedeem burns the NFT) or cancel.
       redemptions,
-      inspectOrders: orders.filter((o) => o.status === "Inspecting"),
+      // The vault operator checks the slab in hand against the card type and certificate.
+      inspectOrders: await Promise.all(
+        orders
+          .filter((o) => o.status === "Inspecting")
+          .map(async (o) => {
+            const [slab, card] = await Promise.all([store.slabInfo(o.slabId), store.getCard(o.cardKey)]);
+            return { ...o, cardName: card?.name, cardGrade: card ? `${card.grader} ${card.grade}` : undefined, certNumber: slab?.certNumber, grader: slab?.grader };
+          }),
+      ),
       inspectSwaps: swaps.filter((s) => s.status === "Inspecting"),
       deliveries: [...orders.filter((o) => o.status === "AwaitingDelivery"), ...swaps.filter((s) => s.status === "AwaitingDelivery")],
       disputes: [...orders.filter((o) => o.status === "Disputed"), ...swaps.filter((s) => s.status === "Disputed")],

@@ -72,6 +72,16 @@ describe("api (demo store)", () => {
     expect((await signed("POST", "/listings", wrongGrader)).statusCode).toBe(400);
   });
 
+  it("replaces the seller's open listing when the same slab is listed again", async () => {
+    const body = { type: "escrow", grader: "PSA", certNumber: "55500009", cardKey: DEMO_CARDS[0]!.cardKey, priceUsd: 9000 };
+    const first = (await signed("POST", "/listings", body)).json();
+    const second = (await signed("POST", "/listings", { ...body, priceUsd: 9100 })).json();
+    expect(second.id).not.toBe(first.id);
+    const raw = (await app.inject("/listings")).json();
+    const open = (Array.isArray(raw) ? raw : raw.listings).filter((l: { certNumber: string }) => l.certNumber === "55500009");
+    expect(open.map((l: { id: string }) => l.id)).toEqual([second.id]);
+  });
+
   it("keeps the seller floor private", async () => {
     const body = { type: "escrow", grader: "PSA", certNumber: "55500003", cardKey: DEMO_CARDS[0]!.cardKey, priceUsd: 9000, floorUsd: 8500 };
     const created = (await signed("POST", "/listings", body)).json();

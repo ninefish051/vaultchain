@@ -148,7 +148,12 @@ export function VaultOps() {
             <div className="font-semibold">Orders to inspect ({queue.data!.inspectOrders.length})</div>
             {queue.data!.inspectOrders.map((o) => (
               <div key={o.orderId} className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-ink-700 pt-3 text-sm">
-                <span className="font-mono">{short(o.orderId, 8)} · {usd(o.priceUsd)} · seller {short(o.seller)}</span>
+                <span>
+                  <span className="font-semibold text-white">{o.cardName ?? "Unknown card"}</span>
+                  {o.cardGrade && <span className="text-neutral-300"> · {o.cardGrade}</span>}
+                  <span className="text-gold"> · cert {o.certNumber ?? "?"}</span>
+                  <span className="block font-mono text-xs text-neutral-500">{short(o.orderId, 8)} · {usd(o.priceUsd)} · seller {short(o.seller)}</span>
+                </span>
                 <span className="flex gap-2">
                   <button className="btn-gold py-1.5" onClick={() => inspectOrder(o.orderId, true)}>Pass</button>
                   <button className="btn-danger py-1.5" onClick={() => inspectOrder(o.orderId, false)}>Fail</button>

@@ -146,6 +146,11 @@ export default function OrderPage({ params }: { params: Promise<{ id: string }> 
                 </button>
               </div>
             )}
+            {status === "Locked" && !isSeller && !expired && (
+              <p className="flex items-center gap-2 text-sm text-neutral-300">
+                <Truck className="h-4 w-4 text-gold" /> Waiting for the seller to ship the card to the vault.
+              </p>
+            )}
             {status === "Inspecting" && (
               <p className="flex items-center gap-2 text-sm text-neutral-300">
                 <ScanSearch className="h-4 w-4 text-gold" /> The vault is checking the card.

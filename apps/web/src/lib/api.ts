@@ -229,7 +229,7 @@ export const api = {
     ),
   psa: (cert: string) => request<Record<string, string | number | undefined>>(`/psa/${cert}`),
   vaultQueue: () =>
-    request<{ redemptions?: VaultAsset[]; inspectOrders: OrderDto[]; inspectSwaps: SwapDto[]; deliveries: (OrderDto | SwapDto)[]; disputes: (OrderDto | SwapDto)[]; returns: OrderDto[] }>("/vault/queue"),
+    request<{ redemptions?: VaultAsset[]; inspectOrders: (OrderDto & { cardName?: string; cardGrade?: string; certNumber?: string; grader?: string })[]; inspectSwaps: SwapDto[]; deliveries: (OrderDto | SwapDto)[]; disputes: (OrderDto | SwapDto)[]; returns: OrderDto[] }>("/vault/queue"),
   hspStatus: (id: string) => request<{ status: string; recordTx?: string; lastError?: string }>(`/hsp/${id}`),
 
   // writes (wallet-signed)
